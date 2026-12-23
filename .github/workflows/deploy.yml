@@ -1,0 +1,154 @@
+# Todo push na main testa. Com a variável DEPLOY_ATIVO igual a true, também publica as
+# imagens e troca as que estão em uso no servidor. O preparo está em
+# docs/operacao/instalacao.md. O log é público: endereço de servidor só entra por segredo.
+name: deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  testes:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/ci.yml
+
+  imagens:
+    needs: testes
+    if: vars.DEPLOY_ATIVO == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      api: ${{ steps.publicar.outputs.api }}
+      web: ${{ steps.publicar.outputs.web }}
+      backup: ${{ steps.publicar.outputs.backup }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # A configuração do Firebase na web é pública. Vazia, a web não oferece push.
+      - name: Construir
+        env:
+          EXPO_PUBLIC_FIREBASE_API_KEY: ${{ vars.EXPO_PUBLIC_FIREBASE_API_KEY }}
+          EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
+          EXPO_PUBLIC_FIREBASE_SENDER_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_SENDER_ID }}
+          EXPO_PUBLIC_FIREBASE_APP_ID: ${{ vars.EXPO_PUBLIC_FIREBASE_APP_ID }}
+          EXPO_PUBLIC_FIREBASE_VAPID: ${{ vars.EXPO_PUBLIC_FIREBASE_VAPID }}
+        run: |
+          docker build --tag "ghcr.io/srjon/lilica-api:$GITHUB_SHA" backend
+          docker build --tag "ghcr.io/srjon/lilica-backup:$GITHUB_SHA" infra/backup
+          docker build --tag "ghcr.io/srjon/lilica-web:$GITHUB_SHA" \
+            --build-arg EXPO_PUBLIC_FIREBASE_API_KEY \
+            --build-arg EXPO_PUBLIC_FIREBASE_PROJECT_ID \
+            --build-arg EXPO_PUBLIC_FIREBASE_SENDER_ID \
+            --build-arg EXPO_PUBLIC_FIREBASE_APP_ID \
+            --build-arg EXPO_PUBLIC_FIREBASE_VAPID \
+            app
+
+      # O deploy usa o digest, que ninguém troca depois. A tag serve para leitura.
+      - name: Publicar
+        id: publicar
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          for peca in api web backup; do
+            imagem="ghcr.io/srjon/lilica-$peca"
+            docker push --quiet "$imagem:$GITHUB_SHA"
+            digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$imagem:$GITHUB_SHA" |
+              grep -m 1 "^$imagem@sha256:")"
+            echo "$peca=$digest" >> "$GITHUB_OUTPUT"
+            echo "- $digest" >> "$GITHUB_STEP_SUMMARY"
+          done
+          docker logout ghcr.io
+
+  servidor:
+    needs: imagens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: producao
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Conferir os segredos
+        env:
+          SERVIDOR_ENDERECO: ${{ secrets.SERVIDOR_ENDERECO }}
+          SERVIDOR_USUARIO: ${{ secrets.SERVIDOR_USUARIO }}
+          SERVIDOR_CHAVE_SSH: ${{ secrets.SERVIDOR_CHAVE_SSH }}
+          SERVIDOR_IDENTIDADE: ${{ secrets.SERVIDOR_IDENTIDADE }}
+          SERVIDOR_PASTA: ${{ secrets.SERVIDOR_PASTA }}
+          LILICA_URL: ${{ secrets.LILICA_URL }}
+        run: |
+          falta=0
+          for nome in SERVIDOR_ENDERECO SERVIDOR_USUARIO SERVIDOR_CHAVE_SSH SERVIDOR_IDENTIDADE SERVIDOR_PASTA LILICA_URL; do
+            if [ -z "${!nome}" ]; then
+              echo "::error::falta $nome no ambiente producao. Veja docs/operacao/instalacao.md"
+              falta=1
+            fi
+          done
+          [ "$falta" -eq 0 ] || exit 1
+          if ! [[ "$SERVIDOR_PASTA" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            echo '::error::SERVIDOR_PASTA precisa ser um caminho absoluto simples'
+            exit 1
+          fi
+
+      # SERVIDOR_IDENTIDADE é a chave pública do servidor. Sem ela, o SSH aceitaria
+      # qualquer máquina que respondesse naquele endereço.
+      - name: Trocar as imagens
+        env:
+          SERVIDOR_ENDERECO: ${{ secrets.SERVIDOR_ENDERECO }}
+          SERVIDOR_USUARIO: ${{ secrets.SERVIDOR_USUARIO }}
+          SERVIDOR_CHAVE_SSH: ${{ secrets.SERVIDOR_CHAVE_SSH }}
+          SERVIDOR_IDENTIDADE: ${{ secrets.SERVIDOR_IDENTIDADE }}
+          SERVIDOR_PASTA: ${{ secrets.SERVIDOR_PASTA }}
+          IMAGEM_API: ${{ needs.imagens.outputs.api }}
+          IMAGEM_WEB: ${{ needs.imagens.outputs.web }}
+          IMAGEM_BACKUP: ${{ needs.imagens.outputs.backup }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          umask 077
+          printf '%s\n' "$SERVIDOR_CHAVE_SSH" > "$RUNNER_TEMP/chave"
+          printf '%s\n' "$SERVIDOR_IDENTIDADE" > "$RUNNER_TEMP/servidores"
+          opcoes=(-i "$RUNNER_TEMP/chave" -o IdentitiesOnly=yes -o BatchMode=yes
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/servidores"
+            -o ConnectTimeout=20 -o ServerAliveInterval=30)
+          destino="$SERVIDOR_USUARIO@$SERVIDOR_ENDERECO"
+          scp "${opcoes[@]}" -p infra/compose.prod.yml infra/servidor/implantar.sh \
+            infra/backup/restaurar.sh "$destino:$SERVIDOR_PASTA/"
+          # Os pacotes são privados. O token vale só durante este job, e sai do servidor no fim.
+          # shellcheck disable=SC2029 # os valores saem daqui, já conferidos
+          printf '%s' "$TOKEN" | ssh "${opcoes[@]}" "$destino" \
+            "docker login ghcr.io --username '$GITHUB_ACTOR' --password-stdin >/dev/null 2>&1"
+          trap 'ssh "${opcoes[@]}" "$destino" "docker logout ghcr.io" >/dev/null' EXIT
+          # shellcheck disable=SC2029 # idem
+          ssh "${opcoes[@]}" "$destino" \
+            "'$SERVIDOR_PASTA/implantar.sh' '$IMAGEM_API' '$IMAGEM_WEB' '$IMAGEM_BACKUP'"
+
+      - name: Apagar a chave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/chave" "$RUNNER_TEMP/servidores"
+
+      - name: Conferir de fora
+        env:
+          LILICA_URL: ${{ secrets.LILICA_URL }}
+        run: bash scripts/operacao/conferir-producao.sh

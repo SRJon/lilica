@@ -1,0 +1,2654 @@
+openapi: 3.1.0
+info:
+  title: Lilica - cuidado com idoso
+  version: 1.0.0
+  description: |
+    Contrato entre o backend e o app. As regras moram em `docs/specs/2026-12-22-lilica-v1.md`.
+
+    - Quantidade é decimal exato e trafega como texto, com até três casas: `"0.5"`.
+    - Instante trafega em UTC, no formato RFC 3339. `dia` e horário `HH:MM` seguem o fuso do paciente.
+    - Chave desconhecida no corpo volta 422, com o nome da chave em `detalhe`.
+    - Onde o corpo pede `id`, o cliente gera o UUID. A repetição do mesmo envio volta 200 com o que
+      já está gravado, em vez de 201. Id usado por outro autor ou paciente, ou repetido com outro
+      conteúdo em registro e dose, volta 409 `id_em_uso`.
+    - Usuário sem vínculo ativo, paciente inexistente, item de outro paciente e id mal formado
+      voltam o mesmo 404.
+    - Na web, a sessão mora no cookie. No APK, ela vai em `Authorization: Bearer`.
+    - O app decide pelo `codigo` do erro. A `mensagem` é genérica, uma por status.
+    - Só o 401 `nao_autenticado` encerra a sessão no app. O 401 `credencial_invalida` diz que a
+      senha digitada não confere.
+servers:
+  - url: /
+    description: Mesma origem da web. No APK, a base vem de `EXPO_PUBLIC_API_URL`.
+security:
+  - cookie: []
+  - bearer: []
+tags:
+  - name: sistema
+  - name: conta
+  - name: convites
+  - name: catalogo
+  - name: dispositivos
+  - name: paciente
+  - name: equipe
+  - name: remedios
+  - name: prescricoes
+  - name: doses
+  - name: registros
+  - name: estoque
+  - name: reposicoes
+  - name: plantao
+  - name: dados
+
+paths:
+  /api/saude:
+    get:
+      operationId: consultarSaude
+      tags: [sistema]
+      summary: Responde 200 com o banco acessível
+      security: []
+      responses:
+        '200':
+          description: API e banco respondem.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Saude' }
+              example: { situacao: ok }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/sessoes:
+    post:
+      operationId: entrar
+      tags: [conta]
+      summary: Login por telefone e senha
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Cliente' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovaSessao' }
+            example: { telefone: '+5500000000000', senha: senha-de-exemplo, aparelho: Celular da Ana }
+      responses:
+        '201': { $ref: '#/components/responses/SessaoAberta' }
+        '401':
+          description: '`credencial_invalida`. Telefone inexistente e senha errada voltam o mesmo corpo.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              example: { codigo: credencial_invalida, mensagem: Não autenticado., detalhe: '' }
+        '403': { $ref: '#/components/responses/OrigemRecusada' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '429': { $ref: '#/components/responses/MuitasTentativas' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/sessoes/atual:
+    delete:
+      operationId: sair
+      tags: [conta]
+      summary: Encerra a sessão
+      responses:
+        '204': { description: 'Sessão encerrada. Na web, o cookie sai junto.' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/OrigemRecusada' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/eu:
+    get:
+      operationId: consultarEu
+      tags: [conta]
+      summary: Usuário, termo e pacientes com papel
+      responses:
+        '200':
+          description: Quem está na sessão. A lista traz só vínculo ativo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Eu' }
+              example:
+                usuario: { id: 11111111-1111-4111-8111-111111111111, nome: Ana, telefone: '+5500000000000' }
+                termo_aceito_em: '2026-12-20T12:00:00Z'
+                pacientes:
+                  - { id: 99999999-9999-4999-8999-999999999999, nome: Dona Lúcia, papel: cuidadora, fuso: America/Sao_Paulo }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/eu/termo:
+    post:
+      operationId: aceitarTermo
+      tags: [conta]
+      summary: Aceita o termo
+      description: Sem corpo. Aceitar de novo mantém a primeira hora.
+      responses:
+        '204': { description: Termo aceito. }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/OrigemRecusada' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/convites/consultar:
+    post:
+      operationId: consultarConvite
+      tags: [convites]
+      summary: Tipo e situação do código
+      description: Volta 200 mesmo para código vencido, usado ou inexistente.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConsultaDeConvite' }
+            example: { codigo: codigo-de-exemplo }
+      responses:
+        '200':
+          description: Situação do código.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SituacaoDoConvite' }
+              examples:
+                valido: { value: { tipo: entrada, situacao: valido } }
+                vencido: { value: { tipo: entrada, situacao: vencido } }
+                inexistente: { value: { tipo: null, situacao: inexistente } }
+        '403': { $ref: '#/components/responses/OrigemRecusada' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/convites/usar:
+    post:
+      operationId: usarConvite
+      tags: [convites]
+      summary: Cria a conta, ou troca a senha do destino
+      description: |
+        O tipo do convite decide o corpo. `entrada` pede nome, telefone e senha. `redefinicao` pede só
+        a senha, e qualquer outro campo volta 422.
+      security: []
+      parameters:
+        - { $ref: '#/components/parameters/Cliente' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { $ref: '#/components/schemas/UsoDeEntrada' }
+                - { $ref: '#/components/schemas/UsoDeRedefinicao' }
+            examples:
+              entrada:
+                value: { codigo: codigo-de-exemplo, nome: Célia, telefone: '+5500000000000', senha: senha-de-exemplo, aceito_termo: true }
+              redefinicao:
+                value: { codigo: codigo-de-exemplo, senha: senha-de-exemplo }
+      responses:
+        '201': { $ref: '#/components/responses/SessaoAberta' }
+        '204':
+          description: Senha trocada. As sessões antigas caem, e a pessoa entra com a senha nova.
+        '403': { $ref: '#/components/responses/OrigemRecusada' }
+        '409':
+          description: '`telefone_ja_cadastrado`. A conta existente fica igual, e o convite segue sem uso.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              example: { codigo: telefone_ja_cadastrado, mensagem: Conflito com o estado atual., detalhe: '' }
+        '410':
+          description: '`convite_invalido`. Código vencido, usado ou inexistente.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              example: { codigo: convite_invalido, mensagem: Link vencido ou já usado., detalhe: '' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/catalogo:
+    get:
+      operationId: buscarCatalogo
+      tags: [catalogo]
+      summary: Nomes do catálogo CMED, no máximo 20
+      description: Busca com menos de três letras volta lista vazia.
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Trecho do nome. Acento e maiúscula não importam.
+          schema: { type: string, maxLength: 100 }
+          example: losart
+      responses:
+        '200':
+          description: Itens do catálogo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListaDoCatalogo' }
+              example:
+                itens:
+                  - { ean: '0000000000000', nome: Losartana 50 mg, substancia: Losartana potássica, forma: comprimido }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/dispositivos/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: Id do aparelho, gerado pelo cliente.
+        schema: { $ref: '#/components/schemas/Id' }
+        example: 12121212-1212-4212-8212-121212121212
+    put:
+      operationId: gravarDispositivo
+      tags: [dispositivos]
+      summary: Grava o token de push
+      description: O mesmo token gravado por outra pessoa passa para ela.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DadosDoDispositivo' }
+            example: { token: token-de-exemplo, plataforma: android }
+      responses:
+        '204': { description: Token gravado. }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/OrigemRecusada' }
+        '409': { $ref: '#/components/responses/IdEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+    delete:
+      operationId: apagarDispositivo
+      tags: [dispositivos]
+      summary: Apaga o token de push
+      responses:
+        '204': { description: Token apagado. }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/OrigemRecusada' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: consultarPaciente
+      tags: [paciente]
+      summary: Dados da pessoa cuidada
+      responses:
+        '200': { $ref: '#/components/responses/DadosDoPaciente' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+    put:
+      operationId: alterarPaciente
+      tags: [paciente]
+      summary: Altera os dados da pessoa cuidada
+      description: Só `responsavel`. O corpo substitui todos os campos.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PacienteAlterado' }
+            example: { nome: Dona Lúcia, nascimento: '1940-05-10', alergias: Dipirona, fuso: America/Sao_Paulo, hora_resumo: '20:00' }
+      responses:
+        '200': { $ref: '#/components/responses/DadosDoPaciente' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/equipe:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: consultarEquipe
+      tags: [equipe]
+      summary: Pessoas, papéis e convites pendentes
+      responses:
+        '200':
+          description: Pessoas ativas e removidas, e convites ainda válidos. O código nunca volta aqui.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Equipe' }
+              example:
+                membros:
+                  - { usuario_id: 22222222-2222-4222-8222-222222222222, nome: Bia, papel: responsavel, situacao: ativo }
+                  - { usuario_id: 11111111-1111-4111-8111-111111111111, nome: Ana, papel: cuidadora, situacao: ativo }
+                  - { usuario_id: 33333333-3333-4333-8333-333333333333, nome: Célia, papel: cuidadora, situacao: removido }
+                convites:
+                  - { id: 44444444-4444-4444-8444-444444444444, tipo: entrada, papel: cuidadora, usuario_destino: null, expira_em: '2026-12-24T12:00:00Z' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/convites:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    post:
+      operationId: criarConvite
+      tags: [equipe]
+      summary: Gera link de entrada
+      description: Só `responsavel`. O servidor gera o id e o código. Cada chamada cria outro link.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovoConvite' }
+            example: { papel: cuidadora }
+      responses:
+        '201': { $ref: '#/components/responses/LinkCriado' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/equipe/{usuario}/redefinicao:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Usuario' }
+    post:
+      operationId: criarRedefinicao
+      tags: [equipe]
+      summary: Gera link de redefinição de senha
+      description: |
+        Só `responsavel`. Sem corpo. Destino que é responsável, ou que tem vínculo com outra família,
+        volta 422, com `usuario` em `detalhe`.
+      responses:
+        '201': { $ref: '#/components/responses/LinkCriado' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/equipe/{usuario}/remover:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Usuario' }
+    post:
+      operationId: removerMembro
+      tags: [equipe]
+      summary: Remove o vínculo
+      description: Só `responsavel`. Sem corpo. Encerra as sessões e o plantão da pessoa, e preserva os registros.
+      responses:
+        '204': { description: Vínculo removido. }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409':
+          description: '`ultimo_responsavel`.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              example: { codigo: ultimo_responsavel, mensagem: Conflito com o estado atual., detalhe: '' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/equipe/{usuario}/reativar:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Usuario' }
+    post:
+      operationId: reativarMembro
+      tags: [equipe]
+      summary: Reativa o vínculo
+      description: Só `responsavel`. Sem corpo. A conta e a senha continuam as mesmas.
+      responses:
+        '204': { description: Vínculo ativo. }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: listarRemedios
+      tags: [remedios]
+      summary: Lista de remédios
+      description: O menor prazo vem primeiro. Remédio sem dias restantes vai para o fim.
+      responses:
+        '200':
+          description: Remédios do paciente.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListaDeRemedios' }
+              examples:
+                comum:
+                  value:
+                    itens:
+                      - id: 55555555-5555-4555-8555-555555555555
+                        nome: Losartana 50 mg
+                        unidade: comprimido
+                        via: oral
+                        rendimento: '30'
+                        validade_aberto_dias: null
+                        exige_receita: true
+                        prazo_aviso_dias: 20
+                        saldo_minimo_doses: null
+                        saldo: '12'
+                        dias_restantes: 6
+                        doses_restantes: null
+                        baixo: true
+                      - id: 56565656-5656-4656-8656-565656565656
+                        nome: Dipirona gotas
+                        unidade: gota
+                        via: oral
+                        rendimento: '400'
+                        validade_aberto_dias: null
+                        exige_receita: false
+                        prazo_aviso_dias: 10
+                        saldo_minimo_doses: 5
+                        saldo: '180'
+                        dias_restantes: null
+                        doses_restantes: 9
+                        baixo: false
+                vazio: { value: { itens: [] } }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+    post:
+      operationId: cadastrarRemedio
+      tags: [remedios]
+      summary: Cadastra um remédio
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovoRemedio' }
+            example: { id: 55555555-5555-4555-8555-555555555555, nome: Losartana 50 mg, unidade: comprimido, via: oral, rendimento: '30', exige_receita: true }
+      responses:
+        '200': { $ref: '#/components/responses/FichaDoRemedio' }
+        '201': { $ref: '#/components/responses/FichaDoRemedio' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/IdEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios/{remedio}:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+    get:
+      operationId: consultarRemedio
+      tags: [remedios]
+      summary: Ficha do remédio
+      responses:
+        '200': { $ref: '#/components/responses/FichaDoRemedio' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+    put:
+      operationId: alterarRemedio
+      tags: [remedios]
+      summary: Altera o remédio, com motivo
+      description: O corpo substitui todos os campos. A alteração entra no histórico.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RemedioAlterado' }
+            example:
+              motivo: A caixa nova vem com 60
+              nome: Losartana 50 mg
+              unidade: comprimido
+              via: oral
+              rendimento: '60'
+              validade_aberto_dias: null
+              exige_receita: true
+              prazo_aviso_dias: 20
+              saldo_minimo_doses: null
+      responses:
+        '200': { $ref: '#/components/responses/FichaDoRemedio' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409':
+          description: '`unidade_travada`. O remédio já tem movimento de estoque ou prescrição.'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              example: { codigo: unidade_travada, mensagem: Conflito com o estado atual., detalhe: '' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios/{remedio}/alteracoes:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+    get:
+      operationId: listarAlteracoes
+      tags: [remedios]
+      summary: Histórico completo do remédio e das prescrições dele
+      responses:
+        '200':
+          description: Da alteração mais nova para a mais antiga.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListaDeAlteracoes' }
+              example:
+                itens:
+                  - id: 67676767-6767-4767-8767-676767676767
+                    autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }
+                    criada_em: '2026-12-22T11:30:00Z'
+                    motivo: Médico reduziu a dose
+                    item_tipo: prescricao
+                    item_id: 66666666-6666-4666-8666-666666666666
+                    valor_antigo: { quantidade: '1', horarios: ['08:00', '20:00'] }
+                    valor_novo: { quantidade: '0.5', horarios: ['08:00', '20:00'] }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios/{remedio}/prescricoes:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+    post:
+      operationId: criarPrescricao
+      tags: [prescricoes]
+      summary: Prescrição nova
+      description: Abre uma série. Hoje valem só os horários que ainda não passaram.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovaPrescricao' }
+            examples:
+              fixa:
+                value: { id: 66666666-6666-4666-8666-666666666666, tipo: fixa, quantidade: '1', horarios: ['08:00', '20:00'], dias_semana: [0, 1, 2, 3, 4, 5, 6] }
+              variavel:
+                value: { id: 63636363-6363-4363-8363-636363636363, tipo: variavel, horarios: ['08:00'], orientacao: 'Conforme a glicemia, na tabela da receita.', referencia_dia: '20' }
+              se_necessario:
+                value: { id: 64646464-6464-4464-8464-646464646464, tipo: se_necessario, quantidade: '20', intervalo_minimo_min: 360, maximo_dia: 4 }
+      responses:
+        '200': { $ref: '#/components/responses/PrescricaoGravada' }
+        '201': { $ref: '#/components/responses/PrescricaoGravada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/IdEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/prescricoes/{prescricao}/alterar:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Prescricao' }
+    post:
+      operationId: alterarPrescricao
+      tags: [prescricoes]
+      summary: Substitui a prescrição, com motivo
+      description: |
+        Cria uma prescrição com o `id` do corpo, na mesma série. Ela vale a partir de amanhã. Com
+        `comecar_agora`, ela vale hoje, e a antiga para de gerar dose na hora. Nesse caso,
+        `horarios_primeiro_dia` diz quais horários ainda valem hoje. Sem ele, a dose já dada voltaria
+        como pendente, então a ausência volta 422.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PrescricaoAlterada' }
+            examples:
+              vale_amanha:
+                value: { id: 68686868-6868-4868-8868-686868686868, motivo: Médico reduziu a dose, comecar_agora: false, tipo: fixa, quantidade: '0.5', horarios: ['08:00', '20:00'] }
+              comecar_agora:
+                value: { id: 68686868-6868-4868-8868-686868686868, motivo: Médico reduziu a dose, comecar_agora: true, horarios_primeiro_dia: ['20:00'], tipo: fixa, quantidade: '0.5', horarios: ['08:00', '20:00'] }
+      responses:
+        '200': { $ref: '#/components/responses/PrescricaoGravada' }
+        '201': { $ref: '#/components/responses/PrescricaoGravada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/PrescricaoDesatualizada' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422':
+          description: |
+            `entrada_invalida`, com o nome do campo em `detalhe`. O campo é `horarios_primeiro_dia` quando
+            ele falta com `comecar_agora` e tipo `fixa` ou `variavel`, quando ele vem fora desse caso, ou
+            quando traz horário que não está em `horarios`. Vale também quando ele marca dose para
+            hoje, e hoje está fora de `dias_semana`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              example: { codigo: entrada_invalida, mensagem: Entrada inválida., detalhe: horarios_primeiro_dia }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/prescricoes/{prescricao}/voltar:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Prescricao' }
+    post:
+      operationId: voltarPrescricao
+      tags: [prescricoes]
+      summary: Volta à prescrição anterior, com motivo
+      description: |
+        Só `responsavel`. `{prescricao}` é a atual, que a pessoa quer desfazer. O servidor cria uma
+        prescrição igual à anterior da série, com o `id` do corpo, e ela vale a partir de amanhã.
+        Prescrição sem anterior volta 422, com `prescricao` em `detalhe`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VoltaDePrescricao' }
+            example: { id: 69696969-6969-4969-8969-696969696969, motivo: A alteração foi no remédio errado }
+      responses:
+        '200': { $ref: '#/components/responses/PrescricaoGravada' }
+        '201': { $ref: '#/components/responses/PrescricaoGravada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/PrescricaoDesatualizada' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/doses:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: listarDoses
+      tags: [doses]
+      summary: Doses do dia, com situação
+      parameters:
+        - { $ref: '#/components/parameters/Dia' }
+      responses:
+        '200':
+          description: Doses com horário, em ordem, e os remédios só se necessário à parte.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DosesDoDia' }
+              examples:
+                comum:
+                  value:
+                    dia: '2026-12-22'
+                    doses:
+                      - prescricao_id: 66666666-6666-4666-8666-666666666666
+                        remedio_id: 55555555-5555-4555-8555-555555555555
+                        remedio_nome: Losartana 50 mg
+                        unidade: comprimido
+                        via: oral
+                        tipo: fixa
+                        quantidade: '1'
+                        orientacao: ''
+                        prevista_para: '2026-12-22T23:00:00Z'
+                        situacao: pendente
+                        ultimo_local: null
+                        registros: []
+                    se_necessario:
+                      - prescricao_id: 64646464-6464-4464-8464-646464646464
+                        remedio_id: 56565656-5656-4656-8656-565656565656
+                        remedio_nome: Dipirona gotas
+                        unidade: gota
+                        via: oral
+                        quantidade: '20'
+                        orientacao: ''
+                        intervalo_minimo_min: 360
+                        maximo_dia: 4
+                        ultimo_local: null
+                        ultima_dose: { registro_id: 78787878-7878-4878-8878-787878787878, autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }, ocorrido_em: '2026-12-21T18:00:00Z' }
+                vazio: { value: { dia: '2026-12-22', doses: [], se_necessario: [] } }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+    post:
+      operationId: registrarDose
+      tags: [doses]
+      summary: Registra dose dada, recusada ou não dada
+      description: |
+        Segundo relato da mesma dose é gravado, e a resposta traz `conflito` preenchido. Com `a_mais_de`
+        aceito, o conflito já vem resolvido como `dose_a_mais`, por quem registrou. A dose só se
+        necessário fora do limite e a pendente em `conferir_antes` voltam 409 quando `origem` é
+        `na_hora` e falta a confirmação. Com `origem` igual a `fila`, o servidor grava, marca e avisa.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnvioDeDose' }
+            examples:
+              dada:
+                value: { id: 77777777-7777-4777-8777-777777777777, prescricao_id: 66666666-6666-4666-8666-666666666666, prevista_para: '2026-12-22T11:00:00Z', ocorrido_em: '2026-12-22T11:05:00Z', resultado: dada, origem: na_hora, confirmacoes: [] }
+              recusada:
+                value: { id: 73737373-7373-4373-8373-737373737373, prescricao_id: 66666666-6666-4666-8666-666666666666, prevista_para: '2026-12-22T11:00:00Z', ocorrido_em: '2026-12-22T11:05:00Z', resultado: recusada, motivo: Estava com enjoo, origem: na_hora, confirmacoes: [] }
+              variavel_injetavel:
+                value: { id: 74747474-7474-4474-8474-747474747474, prescricao_id: 63636363-6363-4363-8363-636363636363, prevista_para: '2026-12-22T11:00:00Z', ocorrido_em: '2026-12-22T11:05:00Z', resultado: dada, quantidade: '18', local_aplicacao: 'Abdômen, lado esquerdo', origem: fila, confirmacoes: [] }
+              fora_do_limite_confirmada:
+                value: { id: 75757575-7575-4575-8575-757575757575, prescricao_id: 64646464-6464-4464-8464-646464646464, ocorrido_em: '2026-12-22T11:05:00Z', resultado: dada, origem: na_hora, confirmacoes: [fora_do_limite] }
+      responses:
+        '200': { $ref: '#/components/responses/DoseGravada' }
+        '201': { $ref: '#/components/responses/DoseGravada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409':
+          description: |
+            `fora_do_limite`, `conferir_antes` ou `id_em_uso`. Nos dois primeiros nada foi gravado, e o
+            app repete o envio com o código em `confirmacoes`. Em `fora_do_limite`, `detalhe` traz uma
+            frase pronta, com hora local e autor da última dose.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              examples:
+                fora_do_limite: { value: { codigo: fora_do_limite, mensagem: Conflito com o estado atual., detalhe: 'Última dose em 22/12 às 8h05, por Ana.' } }
+                conferir_antes: { value: { codigo: conferir_antes, mensagem: Conflito com o estado atual., detalhe: '' } }
+                id_em_uso: { value: { codigo: id_em_uso, mensagem: Conflito com o estado atual., detalhe: '' } }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/doses/{registro}/resolver:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Registro' }
+    post:
+      operationId: resolverConflito
+      tags: [doses]
+      summary: Resolve o conflito
+      description: |
+        `responsavel`, ou `cuidadora` de plantão. `{registro}` é o relato que traz `conflito`
+        preenchido. `mesma_dose` anula esse relato, sem baixa. `dose_a_mais` baixa o estoque e cria
+        ocorrência importante. Conflito de recusa aceita só `mesma_dose`, e o resto volta 422.
+        Registro sem conflito volta 404.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RespostaDeConflito' }
+            example: { resposta: mesma_dose }
+      responses:
+        '200': { $ref: '#/components/responses/ConflitoResolvido' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409':
+          description: |
+            `conflito_resolvido`, quando já houve resposta. `conflito_aberto`, quando `mesma_dose`
+            anularia um relato que outra dose dada, ainda sem resposta, contradiz. A outra vem antes.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              examples:
+                conflito_resolvido: { value: { codigo: conflito_resolvido, mensagem: Conflito com o estado atual., detalhe: '' } }
+                conflito_aberto: { value: { codigo: conflito_aberto, mensagem: Conflito com o estado atual., detalhe: '' } }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/registros:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: listarRegistros
+      tags: [registros]
+      summary: Linha do tempo, 50 por página
+      description: |
+        Do mais novo para o mais antigo, por `ocorrido_em`, com o id no desempate. Os filtros
+        combinam. Registro anulado vem na lista, com `anulacao` preenchida.
+      parameters:
+        - name: dia
+          in: query
+          description: Dia no fuso do paciente. Sem ele, a lista traz todos os dias.
+          schema: { type: string, format: date }
+          example: '2026-12-22'
+        - name: tipo
+          in: query
+          schema: { $ref: '#/components/schemas/TipoDeRegistro' }
+        - name: refeicao
+          in: query
+          schema: { $ref: '#/components/schemas/Refeicao' }
+        - name: cursor
+          in: query
+          description: O `proximo_cursor` da página anterior. O conteúdo é opaco.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Uma página da linha do tempo.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaDeRegistros' }
+              examples:
+                divergentes:
+                  value:
+                    itens:
+                      - &almoco_ana
+                        id: 70707070-7070-4070-8070-707070707070
+                        tipo: refeicao
+                        autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }
+                        ocorrido_em: '2026-12-22T15:40:00Z'
+                        gravado_em: '2026-12-22T15:41:00Z'
+                        dia: '2026-12-22'
+                        dados: { refeicao: almoco, comeu: tudo }
+                        dose: null
+                        texto: ''
+                        importante: false
+                        divergente: true
+                        fora_do_limite: false
+                        conflito: null
+                        anulacao: null
+                      - &almoco_celia
+                        id: 71717171-7171-4171-8171-717171717171
+                        tipo: refeicao
+                        autor: { id: 33333333-3333-4333-8333-333333333333, nome: Célia }
+                        ocorrido_em: '2026-12-22T15:30:00Z'
+                        gravado_em: '2026-12-22T15:45:00Z'
+                        dia: '2026-12-22'
+                        dados: { refeicao: almoco, comeu: nada }
+                        dose: null
+                        texto: Deixou o prato cheio.
+                        importante: false
+                        divergente: true
+                        fora_do_limite: false
+                        conflito: null
+                        anulacao: null
+                    proximo_cursor: null
+                vazio: { value: { itens: [], proximo_cursor: null } }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+    post:
+      operationId: criarRegistro
+      tags: [registros]
+      summary: Registra os outros tipos de cuidado
+      description: O tipo `dose` volta 422, porque nasce só em `registrarDose`. O autor sai da sessão.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnvioDeRegistro' }
+            examples:
+              refeicao:
+                value: { id: 70707070-7070-4070-8070-707070707070, tipo: refeicao, ocorrido_em: '2026-12-22T15:40:00Z', dados: { refeicao: almoco, comeu: metade }, texto: Comeu o feijão e deixou a carne. }
+              diario:
+                value: { id: 80808080-8080-4080-8080-808080808080, tipo: diario, ocorrido_em: '2026-12-22T20:00:00Z', dados: { como_passou: bem } }
+              liquido:
+                value: { id: 83838383-8383-4383-8383-838383838383, tipo: liquido, ocorrido_em: '2026-12-22T16:10:00Z', dados: { ml: 200 } }
+              pressao:
+                value: { id: 84848484-8484-4484-8484-848484848484, tipo: sinal_vital, ocorrido_em: '2026-12-22T13:30:00Z', dados: { medida: pressao, sistolica: 130, diastolica: 80 } }
+              temperatura:
+                value: { id: 85858585-8585-4585-8585-858585858585, tipo: sinal_vital, ocorrido_em: '2026-12-22T13:30:00Z', dados: { medida: temperatura, valor: '36.5' } }
+              higiene:
+                value: { id: 86868686-8686-4686-8686-868686868686, tipo: higiene, ocorrido_em: '2026-12-22T12:15:00Z', dados: { opcao: banho } }
+              evacuacao:
+                value: { id: 87878787-8787-4787-8787-878787878787, tipo: evacuacao, ocorrido_em: '2026-12-22T12:20:00Z', dados: { opcao: normal } }
+              sono:
+                value: { id: 88888888-8888-4888-8888-888888888888, tipo: sono, ocorrido_em: '2026-12-22T09:50:00Z', dados: { opcao: acordou } }
+              ocorrencia:
+                value: { id: 89898989-8989-4989-8989-898989898989, tipo: ocorrencia, ocorrido_em: '2026-12-22T17:00:00Z', dados: { ocorrencia: queda }, texto: Escorregou no tapete., importante: true }
+      responses:
+        '200': { $ref: '#/components/responses/RegistroGravado' }
+        '201': { $ref: '#/components/responses/RegistroGravado' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/IdEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/registros/{registro}/anular:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Registro' }
+    post:
+      operationId: anularRegistro
+      tags: [registros]
+      summary: Anula, com motivo
+      description: |
+        `responsavel` anula qualquer registro. `cuidadora` anula só o próprio, e o alheio volta 403.
+        O original continua visível. Dose dada devolve a quantidade ao estoque.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PedidoDeAnulacao' }
+            example: { motivo: Digitei errado }
+      responses:
+        '200':
+          description: O registro, com `anulacao` preenchida.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Registro' }
+              example:
+                id: 72727272-7272-4272-8272-727272727272
+                tipo: sinal_vital
+                autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }
+                ocorrido_em: '2026-12-22T10:40:00Z'
+                gravado_em: '2026-12-22T10:40:30Z'
+                dia: '2026-12-22'
+                dados: { medida: glicemia, valor: '210' }
+                dose: null
+                texto: ''
+                importante: false
+                divergente: false
+                fora_do_limite: false
+                conflito: null
+                anulacao: { autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }, anulado_em: '2026-12-22T10:42:00Z', motivo: Digitei errado }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409':
+          description: |
+            `conflito_aberto`, quando outra dose dada está em conflito com esta. `registro_ja_anulado`,
+            quando o registro já tem anulação.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              examples:
+                conflito_aberto: { value: { codigo: conflito_aberto, mensagem: Conflito com o estado atual., detalhe: '' } }
+                registro_ja_anulado: { value: { codigo: registro_ja_anulado, mensagem: Conflito com o estado atual., detalhe: '' } }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/resumo:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: consultarResumo
+      tags: [registros]
+      summary: Resumo do dia
+      description: O resumo só copia e conta. Registro anulado fica fora.
+      parameters:
+        - { $ref: '#/components/parameters/Dia' }
+      responses:
+        '200':
+          description: Resumo do dia. Dia sem registro traz listas vazias.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumoDoDia' }
+              examples:
+                divergente:
+                  value:
+                    dia: '2026-12-22'
+                    importantes: []
+                    refeicoes:
+                      - refeicao: almoco
+                        divergente: true
+                        registros: [*almoco_ana, *almoco_celia]
+                    diarios: []
+                    doses: { previstas: 7, dadas: 3, recusadas: 0, nao_dadas: 0, atrasadas: 1, em_conflito: 0 }
+                    liquido_ml: 200
+                vazio:
+                  value:
+                    dia: '2026-12-22'
+                    importantes: []
+                    refeicoes: []
+                    diarios: []
+                    doses: { previstas: 0, dadas: 0, recusadas: 0, nao_dadas: 0, atrasadas: 0, em_conflito: 0 }
+                    liquido_ml: 0
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios/{remedio}/movimentos:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+    get:
+      operationId: listarMovimentos
+      tags: [estoque]
+      summary: Movimentação do estoque, 50 por página
+      description: |
+        Do mais novo para o mais antigo, por `ocorrido_em`. `saldo` é o que restou depois do
+        movimento. A contagem troca o saldo pelo valor contado.
+      parameters:
+        - name: cursor
+          in: query
+          description: O `proximo_cursor` da página anterior. O conteúdo é opaco.
+          schema: { type: string }
+      responses:
+        '200':
+          description: Uma página da movimentação.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/PaginaDeMovimentos' }
+              example:
+                itens:
+                  - id: 85858585-8585-4585-8585-858585858585
+                    motivo: dose
+                    quantidade: '-1'
+                    saldo: '11'
+                    dose_a_mais: false
+                    ocorrido_em: '2026-12-22T11:05:00Z'
+                    autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }
+                proximo_cursor: null
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios/{remedio}/entradas:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+    post:
+      operationId: registrarEntrada
+      tags: [estoque]
+      summary: Compra em embalagens
+      description: Soma `embalagens` vezes o rendimento do remédio, e encerra a reposição em curso.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovaEntrada' }
+            example: { id: 60606060-6060-4060-8060-606060606060, embalagens: 2, ocorrido_em: '2026-12-22T14:00:00Z' }
+      responses:
+        '200': { $ref: '#/components/responses/EntradaGravada' }
+        '201': { $ref: '#/components/responses/EntradaGravada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/IdEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios/{remedio}/contagens:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+    post:
+      operationId: registrarContagem
+      tags: [estoque]
+      summary: Contagem
+      description: O corpo traz a quantidade em unidades, ou as embalagens fechadas mais a fração da aberta.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovaContagem' }
+            examples:
+              por_unidade:
+                value: { id: 81818181-8181-4181-8181-818181818181, ocorrido_em: '2026-12-22T14:00:00Z', quantidade: '17' }
+              por_fracao:
+                value: { id: 81818181-8181-4181-8181-818181818181, ocorrido_em: '2026-12-22T14:00:00Z', fechadas: 1, fracao: tres_quartos }
+      responses:
+        '200': { $ref: '#/components/responses/ContagemGravada' }
+        '201': { $ref: '#/components/responses/ContagemGravada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/IdEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios/{remedio}/aberturas:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+    post:
+      operationId: abrirEmbalagem
+      tags: [estoque]
+      summary: Abre uma embalagem
+      description: Encerra a embalagem aberta anterior.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovaAbertura' }
+            example: { id: 82828282-8282-4282-8282-828282828282, aberta_em: '2026-12-22T11:00:00Z' }
+      responses:
+        '200': { $ref: '#/components/responses/AberturaGravada' }
+        '201': { $ref: '#/components/responses/AberturaGravada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/IdEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/reposicoes:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: listarReposicoes
+      tags: [reposicoes]
+      summary: Reposições em curso
+      responses:
+        '200':
+          description: Só as situações `aberta` e `receita_solicitada`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ListaDeReposicoes' }
+              examples:
+                comum:
+                  value:
+                    itens:
+                      - id: 90909090-9090-4090-8090-909090909090
+                        remedio_id: 55555555-5555-4555-8555-555555555555
+                        remedio_nome: Losartana 50 mg
+                        exige_receita: true
+                        dias_restantes: 6
+                        doses_restantes: null
+                        situacao: aberta
+                        situacao_desde: '2026-12-20T12:00:00Z'
+                        responsavel: null
+                vazio: { value: { itens: [] } }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/reposicoes/{reposicao}/assumir:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Reposicao' }
+    post:
+      operationId: assumirReposicao
+      tags: [reposicoes]
+      summary: Define quem assumiu a compra
+      description: Sem corpo. Quem chama assume, mesmo no lugar de outra pessoa. Reposição encerrada volta 404.
+      responses:
+        '200': { $ref: '#/components/responses/ReposicaoAtualizada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/reposicoes/{reposicao}/receita:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Reposicao' }
+    post:
+      operationId: solicitarReceita
+      tags: [reposicoes]
+      summary: Passa a reposição a `receita_solicitada`
+      description: Sem corpo. Reposição encerrada volta 404.
+      responses:
+        '200': { $ref: '#/components/responses/ReposicaoAtualizada' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/plantao:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: consultarPlantao
+      tags: [plantao]
+      summary: Plantão aberto, ou `null` com 200
+      responses:
+        '200':
+          description: Plantão aberto. Sem plantão, o corpo é `null`.
+          content:
+            application/json:
+              schema: { oneOf: [{ $ref: '#/components/schemas/Plantao' }, { type: 'null' }] }
+              examples:
+                aberto: { value: { id: 91919191-9191-4191-8191-919191919191, cuidadora: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }, inicio: '2026-12-22T10:00:00Z', fim: null } }
+                sem_plantao: { value: null }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/plantao/assumir:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    post:
+      operationId: assumirPlantao
+      tags: [plantao]
+      summary: Abre o plantão e devolve o resumo do turno anterior
+      description: |
+        Só `cuidadora`. Sem corpo. O plantão anterior termina na mesma hora. Quem já está de plantão
+        recebe 200 com o plantão atual, sem plantão novo.
+      responses:
+        '200': { $ref: '#/components/responses/PlantaoAssumido' }
+        '201': { $ref: '#/components/responses/PlantaoAssumido' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/exportacao:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    get:
+      operationId: exportarDados
+      tags: [dados]
+      summary: Arquivo JSON com todos os dados
+      description: Só `responsavel`. Hash de senha, sessão, código de convite e token de push ficam fora.
+      responses:
+        '200':
+          description: Arquivo para baixar.
+          headers:
+            Content-Disposition:
+              description: Nome do arquivo, sem o nome da pessoa.
+              schema: { type: string }
+              example: attachment; filename="lilica-2026-12-22.json"
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Exportacao' }
+              example:
+                gerado_em: '2026-12-22T21:00:00Z'
+                tabelas:
+                  pacientes:
+                    - { id: 99999999-9999-4999-8999-999999999999, nome: Dona Lúcia }
+                  registros: []
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/apagar:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+    post:
+      operationId: apagarDados
+      tags: [dados]
+      summary: Apaga os dados, com senha e nome digitado
+      description: |
+        Só `responsavel`. Não tem volta. As contas de usuário continuam, sem o vínculo. Nome
+        diferente volta 422, com `nome` em `detalhe`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PedidoParaApagar' }
+            example: { senha: senha-de-exemplo, nome: Dona Lúcia }
+      responses:
+        '204': { description: Dados apagados. }
+        '401':
+          description: |
+            `nao_autenticado`, sem sessão. `credencial_invalida`, com a senha errada: nada é apagado, e a
+            sessão continua aberta.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              examples:
+                credencial_invalida: { value: { codigo: credencial_invalida, mensagem: Não autenticado., detalhe: '' } }
+                nao_autenticado: { value: { codigo: nao_autenticado, mensagem: Não autenticado., detalhe: '' } }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '429': { $ref: '#/components/responses/MuitasTentativas' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+components:
+  securitySchemes:
+    cookie:
+      type: apiKey
+      in: cookie
+      name: lilica_sessao
+      description: Web. `HttpOnly`, `Secure` e `SameSite=Strict`.
+    bearer:
+      type: http
+      scheme: bearer
+      description: APK. O token vem do login com `X-Lilica-Cliente` igual a `android`.
+
+  parameters:
+    Cliente:
+      name: X-Lilica-Cliente
+      in: header
+      description: Com `android`, o token volta no corpo e não há cookie. Sem ele, vale a web.
+      schema: { type: string, enum: [android] }
+    Paciente:
+      name: paciente
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+      example: 99999999-9999-4999-8999-999999999999
+    Usuario:
+      name: usuario
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+      example: 11111111-1111-4111-8111-111111111111
+    Remedio:
+      name: remedio
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+      example: 55555555-5555-4555-8555-555555555555
+    Prescricao:
+      name: prescricao
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+      example: 66666666-6666-4666-8666-666666666666
+    Registro:
+      name: registro
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+      example: 77777777-7777-4777-8777-777777777777
+    Reposicao:
+      name: reposicao
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+      example: 90909090-9090-4090-8090-909090909090
+    Dia:
+      name: dia
+      in: query
+      description: Dia no fuso do paciente. Sem ele, vale hoje.
+      schema: { type: string, format: date }
+      example: '2026-12-22'
+
+  responses:
+    # Erros
+    ErroInterno:
+      description: '`erro_interno`. Falha inesperada, sem detalhe.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          example: { codigo: erro_interno, mensagem: Erro interno., detalhe: '' }
+    CorpoGrande:
+      description: '`corpo_grande`. Corpo acima de 64 KB.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          example: { codigo: corpo_grande, mensagem: Corpo grande demais., detalhe: '' }
+    NaoAutenticado:
+      description: '`nao_autenticado`. Sem sessão, ou sessão vencida ou encerrada.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          example: { codigo: nao_autenticado, mensagem: Não autenticado., detalhe: '' }
+    OrigemRecusada:
+      description: '`origem_recusada`. Chamada com cookie, vinda de outro site.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          example: { codigo: origem_recusada, mensagem: Acesso negado., detalhe: '' }
+    Proibido:
+      description: '`papel_insuficiente`, `termo_pendente` ou `origem_recusada`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          examples:
+            papel_insuficiente: { value: { codigo: papel_insuficiente, mensagem: Acesso negado., detalhe: '' } }
+            termo_pendente: { value: { codigo: termo_pendente, mensagem: Acesso negado., detalhe: '' } }
+            origem_recusada: { value: { codigo: origem_recusada, mensagem: Acesso negado., detalhe: '' } }
+    NaoEncontrado:
+      description: '`nao_encontrado`. O corpo é igual para item inexistente e item sem acesso.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          example: { codigo: nao_encontrado, mensagem: Não encontrado., detalhe: '' }
+    IdEmUso:
+      description: '`id_em_uso`. O id já pertence a outro item, autor ou paciente, ou foi gravado com outro conteúdo.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          example: { codigo: id_em_uso, mensagem: Conflito com o estado atual., detalhe: '' }
+    PrescricaoDesatualizada:
+      description: '`prescricao_desatualizada`, quando outra pessoa já substituiu esta. `id_em_uso`, quando o id já pertence a outro item, autor ou paciente.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          examples:
+            prescricao_desatualizada: { value: { codigo: prescricao_desatualizada, mensagem: Conflito com o estado atual., detalhe: '' } }
+            id_em_uso: { value: { codigo: id_em_uso, mensagem: Conflito com o estado atual., detalhe: '' } }
+    EntradaInvalida:
+      description: '`entrada_invalida`, com o nome do campo em `detalhe`.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          example: { codigo: entrada_invalida, mensagem: Entrada inválida., detalhe: 'ocorrido_em' }
+    MuitasTentativas:
+      description: '`muitas_tentativas`. Dez falhas em 15 minutos, por telefone ou por IP.'
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Erro' }
+          example: { codigo: muitas_tentativas, mensagem: Muitas tentativas. Aguarde., detalhe: '' }
+
+    # Sucessos
+    SessaoAberta:
+      description: Sessão aberta por 90 dias. Na web, o token vai só no cookie.
+      headers:
+        Set-Cookie:
+          description: Só na web.
+          schema: { type: string }
+          example: lilica_sessao=token-de-exemplo; HttpOnly; Secure; SameSite=Strict; Path=/
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/SessaoAberta' }
+          examples:
+            web: { value: {} }
+            android: { value: { token: token-de-exemplo } }
+    DadosDoPaciente:
+      description: Dados da pessoa cuidada.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Paciente' }
+          example: { id: 99999999-9999-4999-8999-999999999999, nome: Dona Lúcia, nascimento: '1940-05-10', alergias: Dipirona, fuso: America/Sao_Paulo, hora_resumo: '20:00' }
+    LinkCriado:
+      description: O link aparece só agora e vale 48 horas. O código vai no fragmento da URL.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/LinkDeConvite' }
+          example: { id: 44444444-4444-4444-8444-444444444444, link: 'https://lilica.example/convite#codigo-de-exemplo', expira_em: '2026-12-24T12:00:00Z' }
+    FichaDoRemedio:
+      description: Ficha do remédio.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/FichaDoRemedio' }
+          example:
+            id: 57575757-5757-4757-8757-575757575757
+            nome: Insulina NPH
+            unidade: ui
+            via: injetavel
+            rendimento: '1000'
+            validade_aberto_dias: 28
+            exige_receita: true
+            prazo_aviso_dias: 20
+            saldo_minimo_doses: null
+            saldo: '240'
+            dias_restantes: 12
+            doses_restantes: null
+            baixo: true
+            doses_a_conferir: []
+            saldo_se_a_mais: '240'
+            prescricoes:
+              - id: 63636363-6363-4363-8363-636363636363
+                remedio_id: 57575757-5757-4757-8757-575757575757
+                serie_id: 65656565-6565-4565-8565-656565656565
+                tipo: variavel
+                quantidade: null
+                horarios: ['08:00']
+                horarios_primeiro_dia: null
+                dias_semana: [0, 1, 2, 3, 4, 5, 6]
+                inicio: '2026-12-01'
+                fim: null
+                encerrada_em: null
+                substituida_por: null
+                intervalo_minimo_min: null
+                maximo_dia: null
+                orientacao: Conforme a glicemia, na tabela da receita.
+                referencia_dia: '20'
+                tem_anterior: false
+                autor: { id: 22222222-2222-4222-8222-222222222222, nome: Bia }
+            embalagem_aberta: { id: 82828282-8282-4282-8282-828282828282, aberta_em: '2026-11-27T11:00:00Z', vence_em: '2026-12-25', encerrada_em: null, autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana } }
+            ultimo_local: { local_aplicacao: 'Abdômen, lado esquerdo', ocorrido_em: '2026-12-22T11:05:00Z' }
+    PrescricaoGravada:
+      description: A prescrição criada.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Prescricao' }
+          example:
+            id: 68686868-6868-4868-8868-686868686868
+            remedio_id: 55555555-5555-4555-8555-555555555555
+            serie_id: 62626262-6262-4262-8262-626262626262
+            tipo: fixa
+            quantidade: '0.5'
+            horarios: ['08:00', '20:00']
+            horarios_primeiro_dia: ['20:00']
+            dias_semana: [0, 1, 2, 3, 4, 5, 6]
+            inicio: '2026-12-22'
+            fim: null
+            encerrada_em: null
+            substituida_por: null
+            intervalo_minimo_min: null
+            maximo_dia: null
+            orientacao: ''
+            referencia_dia: null
+            tem_anterior: true
+            autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }
+    DoseGravada:
+      description: O registro da dose. Em segundo relato, `conflito` vem preenchido.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Registro' }
+          examples:
+            dada:
+              value:
+                id: 77777777-7777-4777-8777-777777777777
+                tipo: dose
+                autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }
+                ocorrido_em: '2026-12-22T11:05:00Z'
+                gravado_em: '2026-12-22T11:05:02Z'
+                dia: '2026-12-22'
+                dados: null
+                dose: &dose_losartana
+                  prescricao_id: 66666666-6666-4666-8666-666666666666
+                  remedio_id: 55555555-5555-4555-8555-555555555555
+                  remedio_nome: Losartana 50 mg
+                  unidade: comprimido
+                  prevista_para: '2026-12-22T11:00:00Z'
+                  resultado: dada
+                  quantidade: '1'
+                  motivo: ''
+                  local_aplicacao: null
+                texto: ''
+                importante: false
+                divergente: false
+                fora_do_limite: false
+                conflito: null
+                anulacao: null
+            em_conflito:
+              value:
+                id: 79797979-7979-4979-8979-797979797979
+                tipo: dose
+                autor: { id: 33333333-3333-4333-8333-333333333333, nome: Célia }
+                ocorrido_em: '2026-12-22T11:10:00Z'
+                gravado_em: '2026-12-22T12:00:00Z'
+                dia: '2026-12-22'
+                dados: null
+                dose: *dose_losartana
+                texto: ''
+                importante: false
+                divergente: false
+                fora_do_limite: false
+                conflito: { com: 77777777-7777-4777-8777-777777777777, resolucao: null, resolvido_por: null, resolvido_em: null }
+                anulacao: null
+    ConflitoResolvido:
+      description: O relato que estava em conflito, já com a resolução.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Registro' }
+          example:
+            id: 79797979-7979-4979-8979-797979797979
+            tipo: dose
+            autor: { id: 33333333-3333-4333-8333-333333333333, nome: Célia }
+            ocorrido_em: '2026-12-22T11:10:00Z'
+            gravado_em: '2026-12-22T12:00:00Z'
+            dia: '2026-12-22'
+            dados: null
+            dose: *dose_losartana
+            texto: ''
+            importante: false
+            divergente: false
+            fora_do_limite: false
+            conflito: { com: 77777777-7777-4777-8777-777777777777, resolucao: mesma_dose, resolvido_por: { id: 22222222-2222-4222-8222-222222222222, nome: Bia }, resolvido_em: '2026-12-22T12:10:00Z' }
+            anulacao: { autor: { id: 22222222-2222-4222-8222-222222222222, nome: Bia }, anulado_em: '2026-12-22T12:10:00Z', motivo: Mesma dose }
+    RegistroGravado:
+      description: O registro gravado.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Registro' }
+          example: *almoco_ana
+    EntradaGravada:
+      description: O que entrou e o saldo depois da entrada.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/EntradaGravada' }
+          example: { id: 60606060-6060-4060-8060-606060606060, quantidade: '60', saldo: '72', dias_restantes: 36 }
+    ContagemGravada:
+      description: O valor contado e a diferença contra o saldo do app.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ContagemGravada' }
+          example: { id: 81818181-8181-4181-8181-818181818181, quantidade: '17', diferenca: '-1', saldo: '17', dias_restantes: 8 }
+    AberturaGravada:
+      description: A embalagem aberta.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/EmbalagemAberta' }
+          example: { id: 82828282-8282-4282-8282-828282828282, aberta_em: '2026-12-22T11:00:00Z', vence_em: '2027-01-19', encerrada_em: null, autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana } }
+    ReposicaoAtualizada:
+      description: A reposição depois da ação.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Reposicao' }
+          example:
+            id: 90909090-9090-4090-8090-909090909090
+            remedio_id: 55555555-5555-4555-8555-555555555555
+            remedio_nome: Losartana 50 mg
+            exige_receita: true
+            dias_restantes: 6
+            doses_restantes: null
+            situacao: receita_solicitada
+            situacao_desde: '2026-12-22T12:00:00Z'
+            responsavel: { id: 22222222-2222-4222-8222-222222222222, nome: Bia }
+    PlantaoAssumido:
+      description: O plantão atual e o turno que passou. Os registros vão do início do turno anterior ao início do atual, até 200, os mais recentes primeiro. Sem turno anterior, `turno_anterior` é `null`.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/PlantaoAssumido' }
+          example:
+            plantao: { id: 92929292-9292-4292-8292-929292929292, cuidadora: { id: 33333333-3333-4333-8333-333333333333, nome: Célia }, inicio: '2026-12-22T22:00:00Z', fim: null }
+            turno_anterior:
+              plantao: { id: 91919191-9191-4191-8191-919191919191, cuidadora: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }, inicio: '2026-12-22T10:00:00Z', fim: '2026-12-22T22:00:00Z' }
+              registros: [*almoco_ana]
+
+  schemas:
+    # Tipos básicos
+    Id: { type: string, format: uuid }
+    Instante: { type: string, format: date-time, pattern: 'Z$', description: 'RFC 3339, em UTC.' }
+    Dia: { type: string, format: date, description: Dia no fuso do paciente. }
+    Horario:
+      type: string
+      pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+      description: Hora local do paciente, `HH:MM`.
+    Telefone: { type: string, pattern: '^\+[1-9][0-9]{7,14}$', description: Formato E.164. }
+    Senha: { type: string, minLength: 8, maxLength: 200 }
+    Nome: { type: string, minLength: 1, maxLength: 200, pattern: '\S' }
+    Motivo: { type: string, minLength: 1, maxLength: 500, pattern: '\S' }
+    Texto: { type: string, maxLength: 2000 }
+    Quantidade:
+      type: string
+      pattern: '^[0-9]{1,9}(\.[0-9]{1,3})?$'
+      description: Decimal exato, com até três casas. Nunca passe por ponto flutuante.
+    QuantidadePositiva:
+      type: string
+      pattern: '^(?!0+(\.0+)?$)[0-9]{1,9}(\.[0-9]{1,3})?$'
+      description: Decimal exato maior que zero, com até três casas.
+    QuantidadeComSinal:
+      type: string
+      pattern: '^-?[0-9]{1,9}(\.[0-9]{1,3})?$'
+      description: Decimal exato que pode ser negativo, com até três casas.
+    Papel: { type: string, enum: [responsavel, cuidadora] }
+    Unidade: { type: string, enum: [comprimido, gota, ml, ui] }
+    Via:
+      type: string
+      enum: [oral, sublingual, injetavel, topica, ocular, nasal, otologica, inalatoria, retal, outra]
+      description: Só a via `injetavel` exige `local_aplicacao` na dose dada.
+    TipoDePrescricao: { type: string, enum: [fixa, variavel, se_necessario] }
+    DiasDaSemana:
+      type: array
+      description: 0 é domingo, e 6 é sábado.
+      minItems: 1
+      uniqueItems: true
+      items: { type: integer, minimum: 0, maximum: 6 }
+    Horarios:
+      type: array
+      uniqueItems: true
+      items: { $ref: '#/components/schemas/Horario' }
+    ResultadoDaDose: { type: string, enum: [dada, recusada, nao_dada] }
+    TipoDeRegistro:
+      type: string
+      enum: [dose, refeicao, diario, liquido, sinal_vital, higiene, evacuacao, sono, ocorrencia]
+    Refeicao: { type: string, enum: [cafe, lanche_manha, almoco, lanche_tarde, jantar, ceia] }
+    Pessoa:
+      type: object
+      required: [id, nome]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        nome: { type: string }
+
+    Erro:
+      type: object
+      required: [codigo, mensagem, detalhe]
+      properties:
+        codigo: { $ref: '#/components/schemas/CodigoDeErro' }
+        mensagem: { type: string, description: 'Frase genérica, uma por status.' }
+        detalhe:
+          type: string
+          description: |
+            Em `entrada_invalida`, o nome do campo. Em `fora_do_limite`, a frase com hora e autor da
+            última dose. Nos outros códigos, vazio.
+    CodigoDeErro:
+      type: string
+      enum:
+        - nao_autenticado
+        - credencial_invalida
+        - papel_insuficiente
+        - termo_pendente
+        - origem_recusada
+        - nao_encontrado
+        - metodo_invalido
+        - telefone_ja_cadastrado
+        - unidade_travada
+        - prescricao_desatualizada
+        - conflito_aberto
+        - conflito_resolvido
+        - fora_do_limite
+        - conferir_antes
+        - id_em_uso
+        - ultimo_responsavel
+        - registro_ja_anulado
+        - convite_invalido
+        - corpo_grande
+        - entrada_invalida
+        - muitas_tentativas
+        - erro_interno
+
+    # Sistema e conta
+    Saude:
+      type: object
+      required: [situacao]
+      properties:
+        situacao: { type: string, enum: [ok] }
+    NovaSessao:
+      type: object
+      additionalProperties: false
+      required: [telefone, senha]
+      properties:
+        telefone: { $ref: '#/components/schemas/Telefone' }
+        senha: { type: string, minLength: 1, maxLength: 200 }
+        aparelho: { type: string, maxLength: 100, description: Nome do aparelho. }
+    SessaoAberta:
+      type: object
+      properties:
+        token: { type: string, description: Só com `X-Lilica-Cliente` igual a `android`. }
+    Usuario:
+      type: object
+      required: [id, nome, telefone]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        nome: { type: string }
+        telefone: { $ref: '#/components/schemas/Telefone' }
+    Eu:
+      type: object
+      required: [usuario, termo_aceito_em, pacientes]
+      properties:
+        usuario: { $ref: '#/components/schemas/Usuario' }
+        termo_aceito_em:
+          description: '`null` enquanto o termo está pendente.'
+          oneOf: [{ $ref: '#/components/schemas/Instante' }, { type: 'null' }]
+        pacientes:
+          type: array
+          items: { $ref: '#/components/schemas/PacienteDoUsuario' }
+    PacienteDoUsuario:
+      type: object
+      required: [id, nome, papel, fuso]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        nome: { type: string }
+        papel: { $ref: '#/components/schemas/Papel' }
+        fuso: { type: string }
+
+    # Convites
+    TipoDeConvite: { type: string, enum: [entrada, redefinicao] }
+    ConsultaDeConvite:
+      type: object
+      additionalProperties: false
+      required: [codigo]
+      properties:
+        codigo: { type: string, minLength: 1, maxLength: 200 }
+    SituacaoDoConvite:
+      type: object
+      required: [tipo, situacao]
+      properties:
+        tipo:
+          description: '`null` quando o código não existe.'
+          oneOf: [{ $ref: '#/components/schemas/TipoDeConvite' }, { type: 'null' }]
+        situacao: { type: string, enum: [valido, vencido, usado, inexistente] }
+    UsoDeEntrada:
+      type: object
+      additionalProperties: false
+      required: [codigo, nome, telefone, senha]
+      properties:
+        codigo: { type: string, minLength: 1, maxLength: 200 }
+        nome: { $ref: '#/components/schemas/Nome' }
+        telefone: { $ref: '#/components/schemas/Telefone' }
+        senha: { $ref: '#/components/schemas/Senha' }
+        aceito_termo: { type: boolean, description: 'Sem ele, a conta nasce com o termo pendente.' }
+        aparelho: { type: string, maxLength: 100 }
+    UsoDeRedefinicao:
+      type: object
+      additionalProperties: false
+      required: [codigo, senha]
+      properties:
+        codigo: { type: string, minLength: 1, maxLength: 200 }
+        senha: { $ref: '#/components/schemas/Senha' }
+    NovoConvite:
+      type: object
+      additionalProperties: false
+      required: [papel]
+      properties:
+        papel: { $ref: '#/components/schemas/Papel' }
+    LinkDeConvite:
+      type: object
+      required: [id, link, expira_em]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        link: { type: string, format: uri }
+        expira_em: { $ref: '#/components/schemas/Instante' }
+    Convite:
+      type: object
+      description: Convite pendente, sem o código.
+      required: [id, tipo, papel, usuario_destino, expira_em]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { $ref: '#/components/schemas/TipoDeConvite' }
+        papel:
+          description: '`null` no tipo `redefinicao`.'
+          oneOf: [{ $ref: '#/components/schemas/Papel' }, { type: 'null' }]
+        usuario_destino:
+          description: Preenchido só no tipo `redefinicao`.
+          oneOf: [{ $ref: '#/components/schemas/Pessoa' }, { type: 'null' }]
+        expira_em: { $ref: '#/components/schemas/Instante' }
+
+    # Catálogo e dispositivos
+    ListaDoCatalogo:
+      type: object
+      required: [itens]
+      properties:
+        itens:
+          type: array
+          items: { $ref: '#/components/schemas/ItemDoCatalogo' }
+    ItemDoCatalogo:
+      type: object
+      required: [ean, nome, substancia, forma]
+      properties:
+        ean: { type: string }
+        nome: { type: string }
+        substancia: { type: string }
+        forma: { type: string }
+    DadosDoDispositivo:
+      type: object
+      additionalProperties: false
+      required: [token, plataforma]
+      properties:
+        token: { type: string, minLength: 1, maxLength: 4096 }
+        plataforma: { type: string, enum: [android, web] }
+
+    # Paciente e equipe
+    Paciente:
+      type: object
+      required: [id, nome, nascimento, alergias, fuso, hora_resumo]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        nome: { type: string }
+        nascimento: { type: [string, 'null'], format: date }
+        alergias: { type: string, description: Texto livre. Vazio quando não há alergia anotada. }
+        fuso: { type: string, description: Nome da lista IANA. }
+        hora_resumo: { $ref: '#/components/schemas/Horario' }
+    PacienteAlterado:
+      type: object
+      additionalProperties: false
+      required: [nome, nascimento, alergias, fuso, hora_resumo]
+      properties:
+        nome: { $ref: '#/components/schemas/Nome' }
+        nascimento: { type: [string, 'null'], format: date }
+        alergias: { $ref: '#/components/schemas/Texto' }
+        fuso: { type: string, minLength: 1, maxLength: 100, description: Nome da lista IANA. }
+        hora_resumo: { $ref: '#/components/schemas/Horario' }
+    Equipe:
+      type: object
+      required: [membros, convites]
+      properties:
+        membros:
+          type: array
+          items: { $ref: '#/components/schemas/Membro' }
+        convites:
+          type: array
+          items: { $ref: '#/components/schemas/Convite' }
+    Membro:
+      type: object
+      required: [usuario_id, nome, papel, situacao]
+      properties:
+        usuario_id: { $ref: '#/components/schemas/Id' }
+        nome: { type: string }
+        papel: { $ref: '#/components/schemas/Papel' }
+        situacao: { type: string, enum: [ativo, removido] }
+
+    # Remédios
+    Remedio:
+      type: object
+      required: [id, nome, unidade, via, rendimento, validade_aberto_dias, exige_receita, prazo_aviso_dias, saldo_minimo_doses, saldo, dias_restantes, doses_restantes, baixo]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        nome: { type: string }
+        unidade: { $ref: '#/components/schemas/Unidade' }
+        via: { $ref: '#/components/schemas/Via' }
+        rendimento: { $ref: '#/components/schemas/QuantidadePositiva', description: Unidades por embalagem. }
+        validade_aberto_dias: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+        exige_receita: { type: boolean }
+        prazo_aviso_dias: { type: integer, minimum: 1, maximum: 3650 }
+        saldo_minimo_doses: { type: [integer, 'null'], minimum: 0 }
+        saldo: { $ref: '#/components/schemas/QuantidadeComSinal' }
+        dias_restantes: { type: [integer, 'null'], minimum: 0, description: '`null` sem prescrição que gere consumo.' }
+        doses_restantes:
+          type: [integer, 'null']
+          minimum: 0
+          description: Preenchido só em remédio só se necessário. É o saldo dividido pela dose, para baixo.
+        baixo: { type: boolean, description: O saldo entrou no prazo de aviso ou no mínimo. }
+    ListaDeRemedios:
+      type: object
+      required: [itens]
+      properties:
+        itens:
+          type: array
+          items: { $ref: '#/components/schemas/Remedio' }
+    FichaDoRemedio:
+      allOf:
+        - { $ref: '#/components/schemas/Remedio' }
+        - type: object
+          required: [doses_a_conferir, saldo_se_a_mais, prescricoes, embalagem_aberta, ultimo_local]
+          properties:
+            doses_a_conferir:
+              type: array
+              description: Segundos relatos de dose dada, em conflito aberto. Nenhum deles baixou o estoque.
+              items: { $ref: '#/components/schemas/DoseAConferir' }
+            saldo_se_a_mais:
+              $ref: '#/components/schemas/QuantidadeComSinal'
+              description: O saldo se todas as `doses_a_conferir` forem dose a mais. Igual a `saldo` quando nenhuma mudaria a conta.
+            prescricoes:
+              type: array
+              description: As prescrições em vigor hoje e as que começam amanhã.
+              items: { $ref: '#/components/schemas/Prescricao' }
+            embalagem_aberta: { oneOf: [{ $ref: '#/components/schemas/EmbalagemAberta' }, { type: 'null' }] }
+            ultimo_local: { oneOf: [{ $ref: '#/components/schemas/UltimoLocal' }, { type: 'null' }] }
+    UltimoLocal:
+      type: object
+      description: Último local de aplicação do remédio injetável.
+      required: [local_aplicacao, ocorrido_em]
+      properties:
+        local_aplicacao: { type: string }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+    NovoRemedio:
+      type: object
+      additionalProperties: false
+      required: [id, nome, unidade, via, rendimento, exige_receita]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        nome: { $ref: '#/components/schemas/Nome' }
+        unidade: { $ref: '#/components/schemas/Unidade' }
+        via: { $ref: '#/components/schemas/Via' }
+        rendimento: { $ref: '#/components/schemas/QuantidadePositiva' }
+        validade_aberto_dias: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+        exige_receita: { type: boolean }
+        prazo_aviso_dias: { type: integer, minimum: 1, maximum: 3650, description: 'Sem ele, 20 com receita e 10 sem receita.' }
+        saldo_minimo_doses: { type: [integer, 'null'], minimum: 0 }
+    RemedioAlterado:
+      type: object
+      additionalProperties: false
+      required: [motivo, nome, unidade, via, rendimento, validade_aberto_dias, exige_receita, prazo_aviso_dias, saldo_minimo_doses]
+      properties:
+        motivo: { $ref: '#/components/schemas/Motivo' }
+        nome: { $ref: '#/components/schemas/Nome' }
+        unidade: { $ref: '#/components/schemas/Unidade' }
+        via: { $ref: '#/components/schemas/Via' }
+        rendimento: { $ref: '#/components/schemas/QuantidadePositiva' }
+        validade_aberto_dias: { type: [integer, 'null'], minimum: 1, maximum: 3650 }
+        exige_receita: { type: boolean }
+        prazo_aviso_dias: { type: integer, minimum: 1, maximum: 3650 }
+        saldo_minimo_doses: { type: [integer, 'null'], minimum: 0 }
+    Alteracao:
+      type: object
+      required: [id, autor, criada_em, motivo, item_tipo, item_id, valor_antigo, valor_novo]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        autor: { $ref: '#/components/schemas/Pessoa' }
+        criada_em: { $ref: '#/components/schemas/Instante' }
+        motivo: { type: string, description: 'No cadastro, vale `cadastro`.' }
+        item_tipo: { type: string, enum: [remedio, prescricao] }
+        item_id: { $ref: '#/components/schemas/Id' }
+        valor_antigo:
+          type: [object, 'null']
+          additionalProperties: true
+          description: Os campos do item antes. `null` no cadastro.
+        valor_novo:
+          type: object
+          additionalProperties: true
+          description: Os campos do item depois, com os nomes de `Remedio` ou `Prescricao`.
+    DoseAConferir:
+      type: object
+      required: [registro_id, prescricao_id, prevista_para]
+      properties:
+        registro_id: { $ref: '#/components/schemas/Id' }
+        prescricao_id: { $ref: '#/components/schemas/Id' }
+        prevista_para: { $ref: '#/components/schemas/Instante' }
+    MovimentoDeEstoque:
+      type: object
+      required: [id, motivo, quantidade, saldo, dose_a_mais, ocorrido_em, autor]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        motivo: { type: string, enum: [entrada, dose, devolucao, contagem] }
+        quantidade:
+          $ref: '#/components/schemas/QuantidadeComSinal'
+          description: Negativa na dose. Na contagem, é o valor contado.
+        saldo: { $ref: '#/components/schemas/QuantidadeComSinal' }
+        dose_a_mais: { type: boolean, description: O conflito desta dose foi resolvido como `dose_a_mais`. }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        autor: { $ref: '#/components/schemas/Pessoa' }
+    PaginaDeMovimentos:
+      type: object
+      required: [itens, proximo_cursor]
+      properties:
+        itens:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/MovimentoDeEstoque' }
+        proximo_cursor: { type: [string, 'null'], description: '`null` na última página.' }
+    ListaDeAlteracoes:
+      type: object
+      required: [itens]
+      properties:
+        itens:
+          type: array
+          items: { $ref: '#/components/schemas/Alteracao' }
+
+    # Prescrições
+    Prescricao:
+      type: object
+      required: [id, remedio_id, serie_id, tipo, quantidade, horarios, horarios_primeiro_dia, dias_semana, inicio, fim, encerrada_em, substituida_por, intervalo_minimo_min, maximo_dia, orientacao, referencia_dia, tem_anterior, autor]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        remedio_id: { $ref: '#/components/schemas/Id' }
+        serie_id: { $ref: '#/components/schemas/Id' }
+        tipo: { $ref: '#/components/schemas/TipoDePrescricao' }
+        quantidade:
+          description: '`null` no tipo `variavel`.'
+          oneOf: [{ $ref: '#/components/schemas/QuantidadePositiva' }, { type: 'null' }]
+        horarios: { $ref: '#/components/schemas/Horarios', description: Vazio no tipo `se_necessario`. }
+        horarios_primeiro_dia:
+          description: Horários do dia de `inicio`. `null` mantém `horarios`. Lista vazia deixa o dia sem dose.
+          oneOf: [{ $ref: '#/components/schemas/Horarios' }, { type: 'null' }]
+        dias_semana: { $ref: '#/components/schemas/DiasDaSemana' }
+        inicio: { $ref: '#/components/schemas/Dia' }
+        fim: { type: [string, 'null'], format: date, description: Último dia com dose. }
+        encerrada_em:
+          description: Instante da troca com `comecar_agora`.
+          oneOf: [{ $ref: '#/components/schemas/Instante' }, { type: 'null' }]
+        substituida_por: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
+        intervalo_minimo_min: { type: [integer, 'null'], minimum: 1, description: Minutos entre doses só se necessário. }
+        maximo_dia: { type: [integer, 'null'], minimum: 1 }
+        orientacao: { type: string, description: Texto do médico. Vazio quando não há. }
+        referencia_dia:
+          description: Consumo médio por dia no tipo `variavel`. Serve só para a previsão de estoque.
+          oneOf: [{ $ref: '#/components/schemas/QuantidadePositiva' }, { type: 'null' }]
+        tem_anterior: { type: boolean, description: A série tem prescrição anterior para `voltarPrescricao`. }
+        autor: { $ref: '#/components/schemas/Pessoa' }
+    NovaPrescricao:
+      type: object
+      description: |
+        O `tipo` decide os campos. Campo que não pertence ao tipo volta 422.
+        `fixa` exige `quantidade` e `horarios`.
+        `variavel` exige `horarios`, `orientacao` e `referencia_dia`, e recusa `quantidade`.
+        `se_necessario` exige `quantidade`, `intervalo_minimo_min` e `maximo_dia`, e recusa
+        `horarios` e `dias_semana`.
+      additionalProperties: false
+      required: [id, tipo]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { $ref: '#/components/schemas/TipoDePrescricao' }
+        quantidade: { $ref: '#/components/schemas/QuantidadePositiva' }
+        horarios: { $ref: '#/components/schemas/Horarios' }
+        dias_semana: { $ref: '#/components/schemas/DiasDaSemana', description: '0 é domingo, e 6 é sábado. Ausente vale todos os dias.' }
+        intervalo_minimo_min: { type: integer, minimum: 1 }
+        maximo_dia: { type: integer, minimum: 1 }
+        orientacao: { $ref: '#/components/schemas/Texto' }
+        referencia_dia: { $ref: '#/components/schemas/QuantidadePositiva' }
+        fim: { $ref: '#/components/schemas/Dia', description: 'Último dia com dose. Ausente é uso contínuo. Antes do primeiro dia volta 422.' }
+    PrescricaoAlterada:
+      type: object
+      description: Os campos por `tipo` seguem `NovaPrescricao`. `id` é o da prescrição que nasce.
+      additionalProperties: false
+      required: [id, motivo, comecar_agora, tipo]
+      if:
+        required: [comecar_agora, tipo]
+        properties:
+          comecar_agora: { const: true }
+          tipo: { enum: [fixa, variavel] }
+      then: { required: [horarios_primeiro_dia] }
+      else: { not: { required: [horarios_primeiro_dia] } }
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        motivo: { $ref: '#/components/schemas/Motivo' }
+        comecar_agora: { type: boolean }
+        horarios_primeiro_dia:
+          $ref: '#/components/schemas/Horarios'
+          description: |
+            Horários da prescrição nova que valem hoje. Obrigatório com `comecar_agora` igual a `true`
+            e tipo `fixa` ou `variavel`. Lista vazia deixa hoje sem outra dose. Nos outros casos, o
+            campo presente volta 422. Todo horário daqui também está em `horarios`.
+        tipo: { $ref: '#/components/schemas/TipoDePrescricao' }
+        quantidade: { $ref: '#/components/schemas/QuantidadePositiva' }
+        horarios: { $ref: '#/components/schemas/Horarios' }
+        dias_semana: { $ref: '#/components/schemas/DiasDaSemana', description: '0 é domingo, e 6 é sábado. Ausente vale todos os dias.' }
+        intervalo_minimo_min: { type: integer, minimum: 1 }
+        maximo_dia: { type: integer, minimum: 1 }
+        orientacao: { $ref: '#/components/schemas/Texto' }
+        referencia_dia: { $ref: '#/components/schemas/QuantidadePositiva' }
+        fim: { $ref: '#/components/schemas/Dia', description: 'Último dia com dose. Ausente é uso contínuo. Antes do primeiro dia volta 422.' }
+    VoltaDePrescricao:
+      type: object
+      description: A anterior volta com o último dia que ela tinha. Se ele vem antes de amanhã, volta 422 com `detalhe` igual a `fim`.
+      additionalProperties: false
+      required: [id, motivo]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        motivo: { $ref: '#/components/schemas/Motivo' }
+
+    # Doses
+    DosesDoDia:
+      type: object
+      required: [dia, doses, se_necessario]
+      properties:
+        dia: { $ref: '#/components/schemas/Dia' }
+        doses:
+          type: array
+          items: { $ref: '#/components/schemas/DoseDoDia' }
+        se_necessario:
+          type: array
+          items: { $ref: '#/components/schemas/DoseSeNecessario' }
+    DoseDoDia:
+      type: object
+      description: A chave da dose é `prescricao_id` mais `prevista_para`.
+      required: [prescricao_id, remedio_id, remedio_nome, unidade, via, tipo, quantidade, orientacao, prevista_para, situacao, ultimo_local, registros]
+      properties:
+        prescricao_id: { $ref: '#/components/schemas/Id' }
+        remedio_id: { $ref: '#/components/schemas/Id' }
+        remedio_nome: { type: string }
+        unidade: { $ref: '#/components/schemas/Unidade' }
+        via: { $ref: '#/components/schemas/Via' }
+        tipo: { type: string, enum: [fixa, variavel] }
+        quantidade:
+          description: '`null` no tipo `variavel`. O app não sugere valor.'
+          oneOf: [{ $ref: '#/components/schemas/QuantidadePositiva' }, { type: 'null' }]
+        orientacao: { type: string }
+        prevista_para: { $ref: '#/components/schemas/Instante' }
+        situacao:
+          type: string
+          enum: [pendente, dada, recusada, nao_dada, atrasada, conferir_antes]
+          description: Dose `recusada` ainda aceita dose dada. O conflito aparece em `registros`.
+        ultimo_local: { oneOf: [{ $ref: '#/components/schemas/UltimoLocal' }, { type: 'null' }] }
+        registros:
+          type: array
+          description: Todos os relatos desta dose, do mais antigo para o mais novo, com os anulados.
+          items: { $ref: '#/components/schemas/Registro' }
+    DoseSeNecessario:
+      type: object
+      required: [prescricao_id, remedio_id, remedio_nome, unidade, via, quantidade, orientacao, intervalo_minimo_min, maximo_dia, ultimo_local, ultima_dose]
+      properties:
+        prescricao_id: { $ref: '#/components/schemas/Id' }
+        remedio_id: { $ref: '#/components/schemas/Id' }
+        remedio_nome: { type: string }
+        unidade: { $ref: '#/components/schemas/Unidade' }
+        via: { $ref: '#/components/schemas/Via' }
+        quantidade: { $ref: '#/components/schemas/QuantidadePositiva' }
+        orientacao: { type: string }
+        intervalo_minimo_min: { type: integer, minimum: 1 }
+        maximo_dia: { type: integer, minimum: 1 }
+        ultimo_local: { oneOf: [{ $ref: '#/components/schemas/UltimoLocal' }, { type: 'null' }] }
+        ultima_dose: { oneOf: [{ $ref: '#/components/schemas/UltimaDose' }, { type: 'null' }] }
+    UltimaDose:
+      type: object
+      description: Última dose dada e válida, de qualquer dia.
+      required: [registro_id, autor, ocorrido_em]
+      properties:
+        registro_id: { $ref: '#/components/schemas/Id' }
+        autor: { $ref: '#/components/schemas/Pessoa' }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+    EnvioDeDose:
+      type: object
+      additionalProperties: false
+      required: [id, prescricao_id, ocorrido_em, resultado, origem, confirmacoes]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        prescricao_id: { $ref: '#/components/schemas/Id' }
+        prevista_para:
+          $ref: '#/components/schemas/Instante'
+          description: O valor de `DoseDoDia`. Obrigatório com horário, e ausente em só se necessário.
+        ocorrido_em:
+          $ref: '#/components/schemas/Instante'
+          description: Hora do fato. Mais de 5 minutos no futuro volta 422.
+        resultado: { $ref: '#/components/schemas/ResultadoDaDose' }
+        motivo:
+          $ref: '#/components/schemas/Motivo'
+          description: Obrigatório em `recusada` e `nao_dada`.
+        quantidade:
+          $ref: '#/components/schemas/QuantidadePositiva'
+          description: Obrigatória em dose variável dada. Nas outras, só vale igual à da prescrição.
+        local_aplicacao: { type: string, minLength: 1, maxLength: 100, description: Obrigatório em dose injetável dada. }
+        texto: { $ref: '#/components/schemas/Texto' }
+        origem:
+          type: string
+          enum: [na_hora, fila]
+          description: '`fila` quando o app repete um envio que ficou pendente.'
+        confirmacoes:
+          type: array
+          description: O que a pessoa confirmou depois do 409 de mesmo nome.
+          uniqueItems: true
+          items: { type: string, enum: [fora_do_limite, conferir_antes] }
+        a_mais_de:
+          type: array
+          items: { $ref: '#/components/schemas/Id' }
+          description: |
+            As doses dadas que a pessoa viu, quando afirma que deu outra além delas. Só vale em dose
+            dada com horário. O servidor baixa o estoque e cria a ocorrência na hora, sem conflito
+            aberto. Se há outra dose dada fora da lista, o envio segue a regra comum.
+    RespostaDeConflito:
+      type: object
+      additionalProperties: false
+      required: [resposta]
+      properties:
+        resposta: { type: string, enum: [mesma_dose, dose_a_mais] }
+
+    # Registros
+    Registro:
+      type: object
+      required: [id, tipo, autor, ocorrido_em, gravado_em, dia, dados, dose, texto, importante, divergente, fora_do_limite, conflito, anulacao]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { $ref: '#/components/schemas/TipoDeRegistro' }
+        autor: { $ref: '#/components/schemas/Pessoa' }
+        ocorrido_em: { $ref: '#/components/schemas/Instante', description: Hora do fato. }
+        gravado_em: { $ref: '#/components/schemas/Instante', description: Hora da gravação no servidor. }
+        dia: { $ref: '#/components/schemas/Dia' }
+        dados:
+          description: Conteúdo do `tipo`. `null` em `dose`.
+          anyOf:
+            - { $ref: '#/components/schemas/DadosDeRefeicao' }
+            - { $ref: '#/components/schemas/DadosDeDiario' }
+            - { $ref: '#/components/schemas/DadosDeLiquido' }
+            - { $ref: '#/components/schemas/DadosDePressao' }
+            - { $ref: '#/components/schemas/DadosDeMedida' }
+            - { $ref: '#/components/schemas/DadosDeHigiene' }
+            - { $ref: '#/components/schemas/DadosDeEvacuacao' }
+            - { $ref: '#/components/schemas/DadosDeSono' }
+            - { $ref: '#/components/schemas/DadosDeOcorrencia' }
+            - type: 'null'
+        dose:
+          description: Preenchido só no tipo `dose`.
+          oneOf: [{ $ref: '#/components/schemas/DoseRegistrada' }, { type: 'null' }]
+        texto: { type: string, description: Vazio quando não há. }
+        importante: { type: boolean }
+        divergente:
+          type: boolean
+          description: Outro relato válido da mesma refeição, no mesmo dia, tem `comeu` diferente.
+        fora_do_limite: { type: boolean }
+        conflito:
+          description: Preenchido só no relato em conflito, nunca na dose válida.
+          oneOf: [{ $ref: '#/components/schemas/Conflito' }, { type: 'null' }]
+        anulacao: { oneOf: [{ $ref: '#/components/schemas/Anulacao' }, { type: 'null' }] }
+    DoseRegistrada:
+      type: object
+      required: [prescricao_id, remedio_id, remedio_nome, unidade, prevista_para, resultado, quantidade, motivo, local_aplicacao]
+      properties:
+        prescricao_id: { $ref: '#/components/schemas/Id' }
+        remedio_id: { $ref: '#/components/schemas/Id' }
+        remedio_nome: { type: string }
+        unidade: { $ref: '#/components/schemas/Unidade' }
+        prevista_para:
+          description: '`null` em dose só se necessário.'
+          oneOf: [{ $ref: '#/components/schemas/Instante' }, { type: 'null' }]
+        resultado: { $ref: '#/components/schemas/ResultadoDaDose' }
+        quantidade:
+          description: '`null` em dose recusada ou não dada.'
+          oneOf: [{ $ref: '#/components/schemas/QuantidadePositiva' }, { type: 'null' }]
+        motivo: { type: string, description: Vazio em dose dada. }
+        local_aplicacao: { type: [string, 'null'] }
+    Conflito:
+      type: object
+      required: [com, resolucao, resolvido_por, resolvido_em]
+      properties:
+        com: { $ref: '#/components/schemas/Id', description: Registro da dose válida. }
+        resolucao:
+          type: [string, 'null']
+          enum: [mesma_dose, dose_a_mais, dose_anulada, null]
+          description: '`null` com o conflito aberto. `dose_anulada` quando a anulação da dose dada encerrou o conflito.'
+        resolvido_por: { oneOf: [{ $ref: '#/components/schemas/Pessoa' }, { type: 'null' }] }
+        resolvido_em: { oneOf: [{ $ref: '#/components/schemas/Instante' }, { type: 'null' }] }
+    Anulacao:
+      type: object
+      required: [autor, anulado_em, motivo]
+      properties:
+        autor: { $ref: '#/components/schemas/Pessoa' }
+        anulado_em: { $ref: '#/components/schemas/Instante' }
+        motivo: { type: string }
+    PedidoDeAnulacao:
+      type: object
+      additionalProperties: false
+      required: [motivo]
+      properties:
+        motivo: { $ref: '#/components/schemas/Motivo' }
+    PaginaDeRegistros:
+      type: object
+      required: [itens, proximo_cursor]
+      properties:
+        itens:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/Registro' }
+        proximo_cursor: { type: [string, 'null'], description: '`null` na última página.' }
+
+    DadosDeRefeicao:
+      type: object
+      additionalProperties: false
+      required: [refeicao, comeu]
+      properties:
+        refeicao: { $ref: '#/components/schemas/Refeicao' }
+        comeu: { type: string, enum: [tudo, metade, pouco, nada] }
+    DadosDeDiario:
+      type: object
+      additionalProperties: false
+      required: [como_passou]
+      properties:
+        como_passou: { type: string, enum: [bem, normal, mal] }
+    DadosDeLiquido:
+      type: object
+      additionalProperties: false
+      required: [ml]
+      properties:
+        ml: { type: integer, minimum: 1, maximum: 5000 }
+    DadosDePressao:
+      type: object
+      additionalProperties: false
+      required: [medida, sistolica, diastolica]
+      properties:
+        medida: { type: string, enum: [pressao] }
+        sistolica: { type: integer, minimum: 1, maximum: 400, description: 'Em mmHg: 130, e não 13.' }
+        diastolica: { type: integer, minimum: 1, maximum: 400, description: Em mmHg. }
+    DadosDeMedida:
+      type: object
+      additionalProperties: false
+      required: [medida, valor]
+      properties:
+        medida:
+          type: string
+          enum: [glicemia, temperatura, saturacao, peso]
+          description: Em mg/dL, °C, % e kg.
+        valor: { $ref: '#/components/schemas/QuantidadePositiva' }
+    DadosDeHigiene:
+      type: object
+      additionalProperties: false
+      required: [opcao]
+      properties:
+        opcao: { type: string, enum: [banho, banho_no_leito, troca_de_fralda, dentes] }
+    DadosDeEvacuacao:
+      type: object
+      additionalProperties: false
+      required: [opcao]
+      properties:
+        opcao: { type: string, enum: [normal, mole, dura, nao_evacuou] }
+    DadosDeSono:
+      type: object
+      additionalProperties: false
+      required: [opcao]
+      properties:
+        opcao: { type: string, enum: [bem, acordou, mal, cochilo] }
+    DadosDeOcorrencia:
+      type: object
+      additionalProperties: false
+      required: [ocorrencia]
+      properties:
+        ocorrencia: { type: string, enum: [queda, vomito, dor, febre, outra] }
+
+    EnvioDeRegistro:
+      description: O `tipo` decide a forma de `dados`. Só `ocorrencia` aceita `importante`.
+      oneOf:
+        - { $ref: '#/components/schemas/EnvioDeRefeicao' }
+        - { $ref: '#/components/schemas/EnvioDeDiario' }
+        - { $ref: '#/components/schemas/EnvioDeLiquido' }
+        - { $ref: '#/components/schemas/EnvioDeSinalVital' }
+        - { $ref: '#/components/schemas/EnvioDeHigiene' }
+        - { $ref: '#/components/schemas/EnvioDeEvacuacao' }
+        - { $ref: '#/components/schemas/EnvioDeSono' }
+        - { $ref: '#/components/schemas/EnvioDeOcorrencia' }
+      discriminator:
+        propertyName: tipo
+        mapping:
+          refeicao: '#/components/schemas/EnvioDeRefeicao'
+          diario: '#/components/schemas/EnvioDeDiario'
+          liquido: '#/components/schemas/EnvioDeLiquido'
+          sinal_vital: '#/components/schemas/EnvioDeSinalVital'
+          higiene: '#/components/schemas/EnvioDeHigiene'
+          evacuacao: '#/components/schemas/EnvioDeEvacuacao'
+          sono: '#/components/schemas/EnvioDeSono'
+          ocorrencia: '#/components/schemas/EnvioDeOcorrencia'
+    EnvioDeRefeicao:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocorrido_em, dados]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { type: string, enum: [refeicao] }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        dados: { $ref: '#/components/schemas/DadosDeRefeicao' }
+        texto: { $ref: '#/components/schemas/Texto' }
+    EnvioDeDiario:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocorrido_em, dados]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { type: string, enum: [diario] }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        dados: { $ref: '#/components/schemas/DadosDeDiario' }
+        texto: { $ref: '#/components/schemas/Texto' }
+    EnvioDeLiquido:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocorrido_em, dados]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { type: string, enum: [liquido] }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        dados: { $ref: '#/components/schemas/DadosDeLiquido' }
+        texto: { $ref: '#/components/schemas/Texto' }
+    EnvioDeSinalVital:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocorrido_em, dados]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { type: string, enum: [sinal_vital] }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        dados:
+          oneOf:
+            - { $ref: '#/components/schemas/DadosDePressao' }
+            - { $ref: '#/components/schemas/DadosDeMedida' }
+        texto: { $ref: '#/components/schemas/Texto' }
+    EnvioDeHigiene:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocorrido_em, dados]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { type: string, enum: [higiene] }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        dados: { $ref: '#/components/schemas/DadosDeHigiene' }
+        texto: { $ref: '#/components/schemas/Texto' }
+    EnvioDeEvacuacao:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocorrido_em, dados]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { type: string, enum: [evacuacao] }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        dados: { $ref: '#/components/schemas/DadosDeEvacuacao' }
+        texto: { $ref: '#/components/schemas/Texto' }
+    EnvioDeSono:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocorrido_em, dados]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { type: string, enum: [sono] }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        dados: { $ref: '#/components/schemas/DadosDeSono' }
+        texto: { $ref: '#/components/schemas/Texto' }
+    EnvioDeOcorrencia:
+      type: object
+      additionalProperties: false
+      required: [id, tipo, ocorrido_em, dados]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        tipo: { type: string, enum: [ocorrencia] }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        dados: { $ref: '#/components/schemas/DadosDeOcorrencia' }
+        texto: { $ref: '#/components/schemas/Texto' }
+        importante: { type: boolean, description: 'Avisa o responsável agora. Sem ele, vale `false`.' }
+
+    ResumoDoDia:
+      type: object
+      required: [dia, importantes, refeicoes, diarios, doses, liquido_ml]
+      properties:
+        dia: { $ref: '#/components/schemas/Dia' }
+        importantes:
+          type: array
+          description: Ocorrências importantes. O app mostra esta lista primeiro.
+          items: { $ref: '#/components/schemas/Registro' }
+        refeicoes:
+          type: array
+          description: Uma entrada por refeição relatada, na ordem do dia.
+          items: { $ref: '#/components/schemas/RefeicaoDoResumo' }
+        diarios:
+          type: array
+          items: { $ref: '#/components/schemas/Registro' }
+        doses: { $ref: '#/components/schemas/ContagemDeDoses' }
+        liquido_ml: { type: integer, minimum: 0, description: Soma dos registros de líquido. }
+    RefeicaoDoResumo:
+      type: object
+      required: [refeicao, divergente, registros]
+      properties:
+        refeicao: { $ref: '#/components/schemas/Refeicao' }
+        divergente: { type: boolean }
+        registros:
+          type: array
+          items: { $ref: '#/components/schemas/Registro' }
+    ContagemDeDoses:
+      type: object
+      description: Contagem das doses com horário do dia.
+      required: [previstas, dadas, recusadas, nao_dadas, atrasadas, em_conflito]
+      properties:
+        previstas: { type: integer, minimum: 0 }
+        dadas: { type: integer, minimum: 0 }
+        recusadas: { type: integer, minimum: 0 }
+        nao_dadas: { type: integer, minimum: 0 }
+        atrasadas: { type: integer, minimum: 0 }
+        em_conflito: { type: integer, minimum: 0, description: Conflitos ainda abertos. }
+
+    # Estoque
+    NovaEntrada:
+      type: object
+      additionalProperties: false
+      required: [id, embalagens, ocorrido_em]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        embalagens: { type: integer, minimum: 1, maximum: 1000 }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+    EntradaGravada:
+      type: object
+      required: [id, quantidade, saldo, dias_restantes]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        quantidade: { $ref: '#/components/schemas/QuantidadePositiva', description: 'Total que entrou, em unidades.' }
+        saldo: { $ref: '#/components/schemas/QuantidadeComSinal' }
+        dias_restantes: { type: [integer, 'null'], minimum: 0 }
+    NovaContagem:
+      oneOf:
+        - { $ref: '#/components/schemas/ContagemPorUnidade' }
+        - { $ref: '#/components/schemas/ContagemPorFracao' }
+    ContagemPorUnidade:
+      type: object
+      additionalProperties: false
+      required: [id, ocorrido_em, quantidade]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        quantidade: { $ref: '#/components/schemas/Quantidade' }
+    ContagemPorFracao:
+      type: object
+      additionalProperties: false
+      required: [id, ocorrido_em, fechadas, fracao]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        ocorrido_em: { $ref: '#/components/schemas/Instante' }
+        fechadas: { type: integer, minimum: 0, maximum: 1000, description: Embalagens fechadas. }
+        fracao:
+          type: string
+          enum: [cheio, tres_quartos, metade, um_quarto, vazio]
+          description: Quanto resta na embalagem aberta.
+    ContagemGravada:
+      type: object
+      required: [id, quantidade, diferenca, saldo, dias_restantes]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        quantidade: { $ref: '#/components/schemas/Quantidade', description: 'Valor contado, em unidades.' }
+        diferenca: { $ref: '#/components/schemas/QuantidadeComSinal', description: Contado menos o saldo que o app tinha. }
+        saldo: { $ref: '#/components/schemas/QuantidadeComSinal' }
+        dias_restantes: { type: [integer, 'null'], minimum: 0 }
+    NovaAbertura:
+      type: object
+      additionalProperties: false
+      required: [id, aberta_em]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        aberta_em: { $ref: '#/components/schemas/Instante' }
+    EmbalagemAberta:
+      type: object
+      required: [id, aberta_em, vence_em, encerrada_em, autor]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        aberta_em: { $ref: '#/components/schemas/Instante' }
+        vence_em:
+          description: '`null` quando o remédio não tem validade depois de aberto.'
+          oneOf: [{ $ref: '#/components/schemas/Dia' }, { type: 'null' }]
+        encerrada_em: { oneOf: [{ $ref: '#/components/schemas/Instante' }, { type: 'null' }] }
+        autor: { $ref: '#/components/schemas/Pessoa' }
+    Reposicao:
+      type: object
+      required: [id, remedio_id, remedio_nome, exige_receita, dias_restantes, doses_restantes, situacao, situacao_desde, responsavel]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        remedio_id: { $ref: '#/components/schemas/Id' }
+        remedio_nome: { type: string }
+        exige_receita: { type: boolean }
+        dias_restantes: { type: [integer, 'null'], minimum: 0 }
+        doses_restantes: { type: [integer, 'null'], minimum: 0 }
+        situacao: { type: string, enum: [aberta, receita_solicitada, comprada, dispensada] }
+        situacao_desde: { $ref: '#/components/schemas/Instante' }
+        responsavel:
+          description: Quem assumiu a compra, de qualquer papel.
+          oneOf: [{ $ref: '#/components/schemas/Pessoa' }, { type: 'null' }]
+    ListaDeReposicoes:
+      type: object
+      required: [itens]
+      properties:
+        itens:
+          type: array
+          items: { $ref: '#/components/schemas/Reposicao' }
+
+    # Plantão
+    Plantao:
+      type: object
+      required: [id, cuidadora, inicio, fim]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        cuidadora: { $ref: '#/components/schemas/Pessoa' }
+        inicio: { $ref: '#/components/schemas/Instante' }
+        fim:
+          description: '`null` com o plantão aberto.'
+          oneOf: [{ $ref: '#/components/schemas/Instante' }, { type: 'null' }]
+    PlantaoAssumido:
+      type: object
+      required: [plantao, turno_anterior]
+      properties:
+        plantao: { $ref: '#/components/schemas/Plantao' }
+        turno_anterior: { oneOf: [{ $ref: '#/components/schemas/TurnoAnterior' }, { type: 'null' }] }
+    TurnoAnterior:
+      type: object
+      required: [plantao, registros]
+      properties:
+        plantao: { $ref: '#/components/schemas/Plantao' }
+        registros:
+          type: array
+          description: Registros válidos do turno, do mais novo para o mais antigo.
+          items: { $ref: '#/components/schemas/Registro' }
+
+    # Dados
+    Exportacao:
+      type: object
+      required: [gerado_em, tabelas]
+      properties:
+        gerado_em: { $ref: '#/components/schemas/Instante' }
+        tabelas:
+          type: object
+          description: Uma chave para `pacientes` e uma por tabela com `paciente_id`, com as linhas de cada uma. `membros` traz também o `nome`, que identifica o autor citado por id nas outras.
+          additionalProperties:
+            type: array
+            items: { type: object, additionalProperties: true }
+    PedidoParaApagar:
+      type: object
+      additionalProperties: false
+      required: [senha, nome]
+      properties:
+        senha: { type: string, minLength: 1, maxLength: 200 }
+        nome: { type: string, minLength: 1, maxLength: 200, description: 'Nome da pessoa cuidada, como está no cadastro.' }

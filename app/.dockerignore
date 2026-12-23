@@ -1,0 +1,14 @@
+node_modules
+dist
+.expo
+android
+ios
+**/.env
+**/.env.*
+**/*.apk
+**/*.keystore
+**/*.jks
+**/*service-account*.json
+**/google-services.json
+Dockerfile
+.dockerignore

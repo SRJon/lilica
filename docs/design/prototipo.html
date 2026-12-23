@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lilica, protótipo da v1</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="app">
+<main>
+<section class="tela" id="tela-hoje">
+  <header class="topo"><div><p class="apoio">Dona Lúcia</p><h1>Terça, 22 de dezembro</h1></div></header>
+  <div class="duas">
+    <div class="pilha">
+      <div class="plantao"><p id="quem-plantao"></p><button class="botao" id="assumir">Assumir plantão</button></div>
+      <div id="avisos" class="pilha"></div>
+      <ol class="porta" id="porta" aria-label="Doses de hoje por período"></ol>
+      <div class="dose" id="proxima"></div>
+    </div>
+    <section aria-labelledby="t-doses" id="bloco-doses"><h2 id="t-doses">Doses de hoje</h2><div id="doses"></div></section>
+  </div>
+  <div class="acao"><a class="botao principal" href="#registrar" style="text-decoration:none"><svg class="ic"><use href="#i-pencil-line"/></svg>Registrar cuidado</a></div>
+</section>
+
+<section class="tela" id="tela-registrar" hidden>
+  <header class="topo"><h1>Registrar cuidado</h1><a class="botao icone" href="#hoje" aria-label="Fechar e voltar para Hoje"><svg class="ic"><use href="#i-x"/></svg></a></header>
+  <form id="form" class="pilha" novalidate>
+    <div class="tipos" role="radiogroup" aria-label="Tipo de cuidado" id="tipos"></div>
+    <div class="pilha" id="campos"></div>
+    <div class="acao"><button class="botao principal" type="submit">Salvar</button></div>
+  </form>
+</section>
+
+<section class="tela" id="tela-linha" hidden>
+  <header class="topo"><h1>Linha do tempo</h1></header>
+  <div class="filtro" role="group" aria-label="Filtros">
+    <div class="dia"><button id="dia-ant" aria-label="Dia anterior"><svg class="ic"><use href="#i-caret-left"/></svg></button><button id="dia-abre"></button><button id="dia-prox" aria-label="Próximo dia"><svg class="ic"><use href="#i-caret-right"/></svg></button></div>
+    <div id="filtro-tipo"></div>
+  </div>
+  <div class="duas"><section class="resumo" aria-labelledby="t-resumo"><h2 id="t-resumo">Resumo do dia</h2><dl class="pares" id="resumo"></dl></section><div><ol id="itens"></ol></div></div>
+</section>
+
+<section class="tela" id="tela-remedios" hidden>
+  <header class="topo"><div><h1>Remédios</h1><p class="apoio" id="sub-remedios">O que acaba primeiro vem primeiro</p></div></header>
+  <div class="duas"><ul class="remedios" id="lista-remedios"></ul><aside class="ficha-lateral ficha" id="lateral" aria-label="Ficha do remédio"></aside></div>
+  <div class="acao"><button class="botao principal" id="entrada"><svg class="ic"><use href="#i-package"/></svg>Dar entrada</button></div>
+</section>
+
+</main>
+</div>
+
+<script src="base.js"></script>
+<script>
+/* ---------- Dados fictícios ---------- */
+let estado='Comum';
+const ESTADOS={hoje:['Comum','Atraso','Conflito','Não enviado','Sem dose'],linha:['Comum','Dia vazio'],remedios:['Comum','Sem remédio'],registrar:['Comum']};
+const agora=()=>estado==='Atraso'?'14h20':'13h35';
+const DOSES0=[['Manhã','8h','Losartana 50 mg','1 comprimido','8h05','Ana'],['Manhã','8h','Metformina 850 mg','1 comprimido','8h04','Ana'],['Manhã','8h','Insulina NPH','18 UI, abdômen esquerdo','8h05','Ana'],['Tarde','14h','Cálcio 600 mg','1 comprimido, com comida'],['Noite','20h','Losartana 50 mg','1 comprimido'],['Noite','20h','Metformina 850 mg','1 comprimido'],['Noite','22h','Sinvastatina 20 mg','1 comprimido']]
+  .map(([per,hora,nome,qtd,as,por])=>({per,hora,nome,qtd,as,por,sit:as?'dada':'pendente'}));
+let doses=structuredClone(DOSES0), plantao='Ana';
+const TIPOS={'Refeição':'fork-knife','Dose':'pill','Líquido':'drop','Sinal vital':'heartbeat','Higiene':'shower','Evacuação':'toilet','Sono':'moon','Diário':'smiley','Ocorrência':'warning'};
+let registros=[
+  {h:'13h10',a:'Ana',t:'Líquido',x:'Água, 200 ml',ml:200},
+  {h:'12h40',a:'Ana',t:'Refeição',r:'Almoço',v:'metade',x:'Almoço: comeu metade',o:'Comeu o feijão e deixou a carne.'},
+  {h:'10h30',a:'Ana',t:'Sinal vital',x:'Pressão 130 por 80'},
+  {h:'9h15',a:'Ana',t:'Higiene',x:'Banho de chuveiro',g:'11h02'},
+  {h:'8h30',a:'Célia',t:'Refeição',r:'Café',v:'pouco',x:'Café: comeu pouco',o:'Tomou o café e deixou o pão.'},
+  {h:'8h20',a:'Ana',t:'Refeição',r:'Café',v:'tudo',x:'Café: comeu tudo'},
+  {h:'8h05',a:'Ana',t:'Dose',x:'Insulina NPH, 18 UI',o:'Abdômen, lado esquerdo.'},
+  {h:'8h05',a:'Ana',t:'Dose',x:'Losartana 50 mg dada'},
+  {h:'8h04',a:'Ana',t:'Dose',x:'Metformina 850 mg dada'},
+  {h:'7h42',a:'Ana',t:'Sinal vital',x:'Glicemia 120'},
+  {h:'7h40',a:'Ana',t:'Sinal vital',x:'Glicemia 210',anulado:'Anulado por Ana às 7h42: digitei errado.'},
+  {h:'6h50',a:'Célia',t:'Sono',x:'Acordou duas vezes'}];
+const REMEDIOS=[
+  {n:'Losartana 50 mg',d:6,s:'12 comprimidos',u:'comprimidos',e:30,fim:'28 de dezembro',baixo:1,rec:1,q:'1 comprimido, às 8h e às 20h',rep:'Bia pediu a receita ontem',p:20},
+  {n:'Insulina NPH',d:12,s:'240 UI',u:'UI',e:1000,fim:'3 de janeiro',baixo:1,rec:1,q:'Dose variável, às 8h',ori:'Conforme a glicemia, na tabela da receita.',rep:'Ninguém assumiu a compra',livre:1,p:20,ult:'Abdômen, lado esquerdo',val:'Frasco aberto vence em 25 de dezembro'},
+  {n:'Metformina 850 mg',d:28,s:'56 comprimidos',u:'comprimidos',e:30,rec:1,q:'1 comprimido, às 8h e às 20h',p:20},
+  {n:'Sinvastatina 20 mg',d:33,s:'33 comprimidos',u:'comprimidos',e:30,rec:1,q:'1 comprimido, às 22h',p:20},
+  {n:'Cálcio 600 mg',d:41,s:'41 comprimidos',u:'comprimidos',e:60,q:'1 comprimido, às 14h',p:10},
+  {n:'Dipirona gotas',doses:9,s:'9 doses',u:'gotas',e:400,q:'Só se necessário',lim:'Intervalo de 6 horas, até 4 vezes por dia',min:5}];
+
+/* ---------- Hoje ---------- */
+function hoje(){
+  const semDose=estado==='Sem dose';
+  const ds=doses.map(d=>({...d}));
+  if(estado==='Atraso'&&ds[3].sit==='pendente')ds[3].sit='atrasada';
+  if(estado==='Conflito'&&!hoje.resolvido)ds[1].sit='conflito';
+  const quem=estado==='Conflito'?'Bia':plantao;
+  $('#quem-plantao').innerHTML=quem==='Bia'?`<b>Você está de plantão</b><br><span class="apoio">desde ${plantao==='Bia'?agora():'7h'}</span>`:`<b>${quem} está de plantão</b><br><span class="apoio">desde 7h</span>`;
+  $('#assumir').hidden=quem==='Bia';
+  const at=ds.find(d=>d.sit==='atrasada'); let av='';
+  if(at)av+=`<div class="aviso grave" role="alert"><h2>${ic('clock-countdown')}${at.nome} está 20 minutos atrasado</h2><p>Era às ${at.hora}. ${at.qtd}.</p><div class="linha-botoes"><button class="botao" data-dose="3">Registrar dose</button></div></div>`;
+  if(ds[1].sit==='conflito')av+=`<div class="aviso atencao" role="alert"><h2>${ic('arrows-split')}Metformina das 8h tem dois registros</h2><p>Ana registrou às 8h04. Célia registrou às 8h10, sem internet.</p><p><a href="conflito.html" style="color:inherit;font-weight:700;display:inline-flex;align-items:center;min-height:48px">Ver os dois registros</a></p><div class="linha-botoes"><button class="botao" data-res="Conflito encerrado: foi a mesma dose">Foi a mesma dose</button><button class="botao" data-res="Dose a mais registrada como ocorrência">Foi dose a mais</button></div></div>`;
+  if(estado==='Não enviado')av+=`<div class="aviso atencao" role="status"><h2>${ic('cloud-slash')}1 registro não enviado</h2><p>Água, 200 ml, às 13h30. O app envia quando a internet voltar.</p><div class="linha-botoes"><button class="botao" id="tentar">Tentar agora</button></div></div>`;
+  $('#avisos').innerHTML=av;$('#avisos').hidden=!av;
+  $('#porta').hidden=$('#bloco-doses').hidden=semDose;
+  $('#porta').innerHTML=['Manhã','Tarde','Noite'].map(p=>{const g=ds.filter(d=>d.per===p),n=g.filter(d=>d.sit==='dada'||d.sit==='conflito').length,a=g.some(d=>d.sit==='atrasada'),c=g.some(d=>d.sit==='conflito');
+    return `<li><button data-per="${p}" class="${p==='Tarde'?'agora':''}" ${p==='Tarde'?'aria-current="time"':''}><span class="nome">${p}</span><span class="capsulas" aria-hidden="true">${g.map(d=>`<i class="capsula ${d.sit}"></i>`).join('')}</span><span class="menor num">${a?'atrasada':c?'conferir':n===g.length?'tudo dado':n+' de '+g.length}</span></button></li>`}).join('');
+  const i=ds.findIndex(d=>d.sit==='pendente'),pr=ds[i];
+  $('#proxima').innerHTML=semDose?`<h2>Nenhuma dose hoje</h2><p>Os remédios ativos não têm horário para esta terça.</p>`:pr?`<p>Próxima dose às <b>${pr.hora}</b></p><p class="remedio">${pr.nome}</p><p>${pr.qtd}</p><button class="botao" data-dose="${i}">Registrar dose</button>`:'<h2>Todas as doses de hoje têm registro</h2>';
+  $('#doses').innerHTML=['Manhã','Tarde','Noite'].map(p=>`<div class="grupo" id="g-${p}" tabindex="-1"><h3 class="leitor">${p}</h3>${ds.filter(d=>d.per===p).map(d=>`<div class="linha-dose"><b class="num">${d.hora}</b><div>${d.nome}<br><span class="apoio">${d.sit==='conflito'?'<span class="marcado">Ana às 8h04 e Célia às 8h10</span>':d.as?`${d.sit==='dada'?'':d.sit+', '}${d.por} às ${d.as}`:d.sit==='atrasada'?'Atrasada':d.qtd}</span></div>${d.sit==='dada'?ic('check'):d.sit==='atrasada'?`<span style="color:var(--vermelha)">${ic('clock-countdown').replace('class="ic"','class="ic" style="color:inherit"')}</span>`:'<span></span>'}</div>`).join('')}</div>`).join('');
+  $$('[data-dose]').forEach(b=>b.onclick=()=>registrarDose(+b.dataset.dose));
+  $$('[data-res]').forEach(b=>b.onclick=()=>{hoje.resolvido=true;recado(b.dataset.res);hoje()});
+  $$('[data-per]').forEach(b=>b.onclick=()=>{const g=$('#g-'+b.dataset.per);g.scrollIntoView({block:'center'});g.focus({preventScroll:true})});
+  if($('#tentar'))$('#tentar').onclick=()=>recado('Ainda sem internet. O registro está guardado.');
+}
+$('#assumir').onclick=()=>{const f=folha('Assumir plantão',`<p>O plantão de Ana termina agora. O turno dela teve:</p><dl class="pares" style="margin:var(--e4) 0 var(--e6)"><dt>Doses</dt><dd>3 dadas</dd><dt>Almoço</dt><dd>comeu metade</dd><dt>Pressão</dt><dd>130 por 80</dd><dt>Próxima dose</dt><dd>14h, Cálcio</dd></dl><button class="botao principal" style="width:100%" id="ok">Assumir plantão</button>`);f.querySelector('#ok').onclick=()=>{plantao='Bia';f.close();hoje();recado('Você está de plantão')}};
+function registrarDose(i){
+  const d=doses[i],f=folha(d.nome,`<form class="pilha" novalidate><p>${d.qtd}. Horário da receita: ${d.hora}.</p>${F.radio('sit','O que aconteceu',['Dada','Recusada','Não dada'],'Dada')}<div id="mot" hidden>${F.linha('motivo','Motivo')}</div><div class="campo"><p class="rotulo">Hora</p>${F.hora(agora())}</div><button class="botao principal">Salvar dose</button></form>`);
+  f.addEventListener('mudou',e=>{if(['Dada','Recusada','Não dada'].includes(e.detail)&&f.querySelector('#mot'))f.querySelector('#mot').hidden=e.detail==='Dada'});
+  f.querySelector('form').onsubmit=e=>{e.preventDefault();const s=le(f,'sit');if(s!=='Dada'&&!exige(f,'motivo'))return;
+    d.sit=s.toLowerCase();d.as=le(f,'hora');d.por='Bia';poe({h:d.as,a:'Bia',t:'Dose',x:`${d.nome} ${d.sit}`,o:le(f,'motivo')});f.close();hoje();recado(`${d.nome}: dose ${d.sit} às ${d.as}`)};
+}
+const poe=r=>{r.g=agora();registros.push(r);registros.sort((a,b)=>min(b.h)-min(a.h))};
+
+/* ---------- Registrar ---------- */
+const CAMPOS={
+  'Refeição':()=>F.seletor('ref','Qual refeição',['Café','Lanche da manhã','Almoço','Lanche da tarde','Jantar','Ceia'],'Almoço')+'<div id="parecido"></div>'+F.radio('v','Quanto comeu',['Tudo','Metade','Pouco','Nada'])+'<p class="apoio" id="dois">Se a sua resposta for diferente, os dois relatos ficam visíveis.</p>',
+  'Dose':()=>{const p=doses.filter(d=>d.sit==='pendente').map(d=>`${d.nome}, ${d.hora}`).concat('Dipirona gotas, se necessário');return F.seletor('ref','Qual dose',p,p[0])+F.radio('v','O que aconteceu',['Dada','Recusada','Não dada'])},
+  'Líquido':()=>F.numero('ml','Quantidade em ml',200,50),
+  'Sinal vital':()=>F.seletor('ref','Qual sinal',['Pressão','Glicemia','Temperatura','Saturação','Peso'],'Pressão')+F.linha('v','Valor medido'),
+  'Higiene':()=>F.radio('v','O que foi feito',['Banho','Banho no leito','Troca de fralda','Dentes']),
+  'Evacuação':()=>F.radio('v','Como foi',['Normal','Mole','Dura','Não evacuou']),
+  'Sono':()=>F.radio('v','Como dormiu',['Bem','Acordou','Mal','Cochilo']),
+  'Diário':()=>F.radio('v','Como ela passou',['Bem','Normal','Mal']),
+  'Ocorrência':()=>F.radio('v','O que houve',['Queda','Vômito','Dor','Febre','Outra'])+F.caixa('imp','Importante: avisar o responsável agora')};
+let tipo='Refeição';
+function parecido(){const el=$('#parecido');if(!el)return;const r=le($('#campos'),'ref'),ja=registros.filter(x=>x.r===r&&!x.anulado);
+  el.hidden=!ja.length;el.innerHTML=ja.length?`<p class="nota" role="status">${ja.map(x=>`${esc(x.a)}, às ${x.h}: comeu ${x.v}`).join('<br>')}</p>`:'';$('#dois').hidden=!ja.length}
+function registrar(){
+  $('#tipos').innerHTML=Object.entries(TIPOS).map(([t,i])=>`<button type="button" class="tipo" role="radio" data-v="${t}" aria-checked="${t===tipo}" tabindex="${t===tipo?0:-1}">${ic(i)}${t}</button>`).join('');
+  ligaRadios($('#tipos'),v=>{tipo=v;campos()});campos();
+}
+function campos(){const c=$('#campos');c.innerHTML=CAMPOS[tipo]()+F.quando()+F.texto('o','Observação','Opcional. Escreva o que ajudar quem vem depois.');liga(c);parecido()}
+$('#campos').addEventListener('mudou',parecido);
+$('#form').onsubmit=e=>{e.preventDefault();const c=$('#campos');if(c.querySelector('[data-campo=v]')&&!exige(c,'v'))return;
+  const v=le(c,'v'),ref=le(c,'ref'),h=le(c,'hora'),r={h,a:'Bia',t:tipo,o:le(c,'o')};
+  if(tipo==='Refeição')Object.assign(r,{r:ref,v:v.toLowerCase(),x:`${ref}: comeu ${v.toLowerCase()}`});
+  else if(tipo==='Líquido')Object.assign(r,{ml:+le(c,'ml'),x:`Líquido, ${le(c,'ml')} ml`});
+  else if(tipo==='Dose'){const d=doses.find(d=>`${d.nome}, ${d.hora}`===ref);if(d)Object.assign(d,{sit:v.toLowerCase(),as:h,por:'Bia'});r.x=`${ref.split(',')[0]} ${v.toLowerCase()}`}
+  else r.x=ref?`${ref} ${v}`:`${tipo}: ${v.toLowerCase()}`;
+  if(+le(c,'data')===22)poe(r);recado(`${r.x}, às ${h}`);tipo='Refeição';location.hash='hoje'};
+
+/* ---------- Linha do tempo ---------- */
+let dia=22,filtro='Tudo';
+function linha(){
+  const todos=dia===22&&estado!=='Dia vazio'?registros:[],vale=todos.filter(r=>!r.anulado);
+  const div=n=>new Set(vale.filter(r=>r.r===n).map(r=>r.v)).size>1;
+  $('#dia-abre').textContent=(dia===22?'Hoje, ':dia===21?'Ontem, ':'')+dia+' dez';$('#dia-prox').disabled=dia===22;$('#dia-ant').disabled=dia===1;
+  $('.resumo').hidden=!todos.length;
+  const refs=[...new Set(vale.filter(r=>r.r).map(r=>r.r))].reverse();
+  const di=vale.find(r=>r.t==='Diário'),oc=vale.filter(r=>r.t==='Ocorrência').length;
+  $('#resumo').innerHTML=refs.map(n=>`<dt>${n}</dt><dd>${div(n)?'<span class="marcado">relatos divergentes</span>':'comeu '+vale.find(r=>r.r===n).v}</dd>`).join('')+`<dt>Doses</dt><dd>${doses.filter(d=>d.sit==='dada').length} de ${doses.length} dadas</dd><dt>Líquido</dt><dd>${vale.reduce((s,r)=>s+(r.ml||0),0)} ml</dd>`+(di?`<dt>Passou o dia</dt><dd>${esc(di.x.split(': ')[1])}</dd>`:'')+(oc?`<dt>Ocorrências</dt><dd>${oc}</dd>`:'');
+  const l=todos.filter(r=>filtro==='Tudo'||r.t===filtro);
+  $('#itens').innerHTML=l.length?l.map(r=>`<li class="item ${r.anulado?'anulado':''}"><time class="num">${r.h}</time><div class="corpo"><p class="ti">${ic(TIPOS[r.t])}<span>${esc(r.x)}</span></p>${r.o?`<p class="fala">${esc(r.o)}</p>`:''}<p class="apoio">${r.a}, gravado às ${r.g||r.h}</p>${r.r&&!r.anulado&&div(r.r)?`<p class="menor"><span class="marcado">Relatos divergentes: ${vale.filter(x=>x.r===r.r).map(x=>`${x.a} disse ${x.v}`).join(', ')}</span></p>`:''}${r.anulado?`<p class="menor">${r.anulado}</p>`:''}</div></li>`).join('')
+    :`<li class="vazio"><h2>${filtro==='Tudo'?'Nenhum registro neste dia':'Nada deste tipo neste dia'}</h2><p>${filtro==='Tudo'?'O que a equipe registrar aparece aqui, com autor e hora.':'Escolha Tudo para ver os outros registros.'}</p>${dia===22&&filtro==='Tudo'?'<a class="botao" href="#registrar" style="text-decoration:none;color:inherit">Registrar cuidado</a>':''}</li>`;
+}
+$('#dia-ant').onclick=()=>{dia--;linha()};$('#dia-prox').onclick=()=>{dia++;linha()};$('#dia-abre').onclick=()=>calendario(dia,v=>{dia=v;linha()});
+seletor($('#filtro-tipo'),{rotulo:'Tipo de registro',opcoes:['Tudo',...Object.keys(TIPOS)],valor:'Tudo',aoMudar:v=>{filtro=v;linha()}});
+
+/* ---------- Remédios ---------- */
+let sel=0;
+const ficha=r=>`<dl class="pares"><dt>Saldo</dt><dd>${r.s}</dd>${r.fim?`<dt>Acaba em</dt><dd>${r.fim}</dd>`:''}<dt>Uso</dt><dd>${r.q}</dd>${r.ori?`<dt>Orientação</dt><dd>${r.ori}</dd>`:''}${r.lim?`<dt>Limite</dt><dd>${r.lim}</dd>`:''}${r.ult?`<dt>Último local</dt><dd>${r.ult}</dd>`:''}<dt>Aviso</dt><dd>${r.p?`com ${r.p} dias`:`com ${r.min} doses`}</dd><dt>Receita</dt><dd>${r.rec?'exige':'não exige'}</dd>${r.rep?`<dt>Compra</dt><dd>${r.rep}</dd>`:''}</dl>${r.val?`<p style="margin-top:var(--e4)"><span class="marcado">${r.val}</span></p>`:''}<div class="linha-botoes">${r.livre?'<button class="botao" data-assume>Assumir compra</button>':''}<a class="botao" href="remedio.html#${r.livre!==undefined?'Dose variável':r.lim?'Só se necessário':'Dose fixa'}">Abrir ficha</a><button class="botao" data-conta>Contar estoque</button></div>`;
+function ligaFicha(raiz,r){const a=raiz.querySelector('[data-assume]');if(a)a.onclick=()=>{r.rep='Bia assumiu a compra';r.livre=0;$('#folha').close();remedios();recado('Você assumiu a compra')};
+  raiz.querySelector('[data-conta]').onclick=()=>{const f=folha('Contar estoque',`<form class="pilha"><p>${r.n}. O app tem ${r.s}.</p>${F.numero('n',`Quantos ${r.u==='comprimidos'?'comprimidos':r.u} há agora`,parseInt(r.s),1)}<button class="botao principal">Salvar contagem</button></form>`);f.querySelector('form').onsubmit=e=>{e.preventDefault();f.close();recado('Contagem salva')}}}
+function remedios(){
+  const vazio=estado==='Sem remédio';$('#sub-remedios').hidden=vazio;$('#lateral').hidden=vazio;
+  $('#lista-remedios').innerHTML=vazio?`<li class="vazio" style="border:0"><h2>Nenhum remédio cadastrado</h2><p>Comece pelo remédio da próxima dose. Tenha a receita e a caixa por perto.</p><button class="botao">Cadastrar remédio</button></li>`:
+    REMEDIOS.map((r,i)=>`<li><button class="linha-remedio" data-i="${i}" aria-pressed="${i===sel}"><span class="prazo ${r.baixo?'baixo':''}"><b class="num">${r.d??r.doses}</b><span class="menor">${r.d?'dias':'doses'}</span></span><span><span class="nome">${r.n}</span><br><span class="apoio">${r.rep||(r.d?r.s:'Só se necessário')}</span></span>${ic('caret-right')}</button></li>`).join('');
+  if(vazio)return;
+  const L=$('#lateral');L.innerHTML=`<h2>${REMEDIOS[sel].n}</h2>`+ficha(REMEDIOS[sel]);ligaFicha(L,REMEDIOS[sel]);
+  $$('.linha-remedio').forEach(b=>b.onclick=()=>{sel=+b.dataset.i;if(matchMedia('(min-width:960px)').matches){remedios();$(`[data-i="${sel}"]`).focus()}else{const f=folha(REMEDIOS[sel].n,`<div class="ficha">${ficha(REMEDIOS[sel])}</div>`);ligaFicha(f,REMEDIOS[sel])}});
+}
+$('#entrada').onclick=()=>{const f=folha('Dar entrada',`<form class="pilha">${F.seletor('r','Remédio',REMEDIOS.map(r=>r.n),REMEDIOS[sel].n)}${F.numero('q','Embalagens',1,1)}<p id="soma" aria-live="polite"></p><button class="botao principal">Salvar entrada</button></form>`);
+  const s=()=>{const r=REMEDIOS.find(r=>r.n===le(f,'r')),q=+le(f,'q')||0;const el=f.querySelector('#soma');if(el)el.innerHTML=`Entram <b>${(q*r.e).toLocaleString('pt-BR')} ${r.u}</b> no estoque.`};s();
+  const fm=f.querySelector('form');fm.addEventListener('mudou',s);fm.addEventListener('change',s);fm.onsubmit=e=>{e.preventDefault();f.close();recado('Entrada salva')}};
+
+/* ---------- Rotas ---------- */
+const TELAS={hoje,registrar,linha,remedios};
+function rota(){
+  const [t0,e0]=decodeURIComponent(location.hash.slice(1)).split('/'),t=TELAS[t0]?t0:'hoje';
+  estado=ESTADOS[t].includes(e0)?e0:'Comum';hoje.resolvido=false;
+  $$('.tela').forEach(s=>s.hidden=s.id!=="tela-"+t);
+  navegacao(t==='registrar'?'hoje':t);
+  const E=$('#estado');E.className='';E.hidden=ESTADOS[t].length<2;seletor(E,{rotulo:'Estado mostrado no protótipo',opcoes:ESTADOS[t],valor:estado,aoMudar:v=>location.hash=t+'/'+v});
+  TELAS[t]();scrollTo(0,0);
+}
+addEventListener('hashchange',rota);rota();
+</script>
+</body>
+</html>

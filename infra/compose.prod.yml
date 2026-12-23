@@ -1,0 +1,128 @@
+# Produção: web, API, banco e backup. O .env mora ao lado deste arquivo.
+#   cp infra/.env.example infra/.env    (e preencha)
+#   docker compose -f infra/compose.prod.yml up -d --wait
+#
+# As migrations executam na subida da API. Só a web publica porta, em 127.0.0.1,
+# e o Nginx do servidor cuida do TLS.
+name: lilica
+
+x-comum: &comum
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 200
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  web:
+    <<: *comum
+    image: ${LILICA_WEB_IMAGEM:-lilica-web:local}
+    build: ../app
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${LILICA_WEB_PORTA:-8090}:8080"
+    networks: [borda]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    mem_limit: ${LILICA_WEB_MEMORIA:-64m}
+
+  api:
+    <<: *comum
+    image: ${LILICA_API_IMAGEM:-lilica-api:local}
+    build: ../backend
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      # A senha entra na URL: use só letras e números.
+      DATABASE_URL: postgres://lilica:${LILICA_DB_SENHA:?preencha LILICA_DB_SENHA no .env}@db:5432/lilica?sslmode=disable
+      GOMEMLIMIT: ${LILICA_API_GOMEMLIMIT:-200MiB}
+      # Origem do app, para os links de convite e a checagem de origem.
+      LILICA_URL_PUBLICA: ${LILICA_URL_PUBLICA:?preencha LILICA_URL_PUBLICA no .env}
+      LILICA_COOKIE_SEGURO: ${LILICA_COOKIE_SEGURO:-true}
+      # Vazia quando não há credencial: a API sobe sem enviar push.
+      FCM_CREDENCIAL_ARQUIVO: ${LILICA_FCM_CREDENCIAL:+/run/segredos/fcm.json}
+    volumes:
+      - ${LILICA_FCM_CREDENCIAL:-/dev/null}:/run/segredos/fcm.json:ro
+    # borda: a API fala com a web e sai para o FCM. dados: só API e banco.
+    networks: [borda, dados]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    mem_limit: ${LILICA_API_MEMORIA:-256m}
+    # A API leva até 9 s para parar. Os 10 s padrão do Docker deixam 1 s de folga.
+    stop_grace_period: 20s
+
+  db:
+    <<: *comum
+    image: postgres:17.11-alpine@sha256:3540c0362c809df084ffac0ae69fe794515f9de92692f02178bcdce0ef0302ac
+    environment:
+      POSTGRES_USER: lilica
+      POSTGRES_DB: lilica
+      POSTGRES_PASSWORD: ${LILICA_DB_SENHA:?preencha LILICA_DB_SENHA no .env}
+    # terse tira do log a linha DETAIL, que no erro de índice único leva o valor
+    # gravado, como o telefone. O texto do comando continua no log: no psql manual,
+    # não escreva dado de pessoa dentro do SQL.
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [dados]
+    mem_limit: ${LILICA_DB_MEMORIA:-384m}
+    stop_grace_period: 60s
+    healthcheck:
+      # -h 127.0.0.1: o servidor temporário do initdb não abre TCP.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "lilica", "-d", "lilica"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  backup:
+    <<: *comum
+    image: ${LILICA_BACKUP_IMAGEM:-lilica-backup:local}
+    build: ./backup
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGHOST: db
+      PGUSER: lilica
+      PGDATABASE: lilica
+      PGPASSWORD: ${LILICA_DB_SENHA:?preencha LILICA_DB_SENHA no .env}
+      LILICA_BACKUP_CHAVE_PUBLICA: ${LILICA_BACKUP_CHAVE_PUBLICA:?preencha LILICA_BACKUP_CHAVE_PUBLICA no .env}
+      LILICA_BACKUP_HORA: ${LILICA_BACKUP_HORA:-06:00}
+      LILICA_BACKUP_DIAS: ${LILICA_BACKUP_DIAS:-30}
+      LILICA_BACKUP_S3_BUCKET: ${LILICA_BACKUP_S3_BUCKET:-}
+      LILICA_BACKUP_S3_PASTA: ${LILICA_BACKUP_S3_PASTA:-lilica}
+      RCLONE_CONFIG_DESTINO_TYPE: s3
+      RCLONE_CONFIG_DESTINO_PROVIDER: Other
+      RCLONE_CONFIG_DESTINO_NO_CHECK_BUCKET: "true"
+      RCLONE_CONFIG_DESTINO_ENDPOINT: ${LILICA_BACKUP_S3_ENDPOINT:-}
+      RCLONE_CONFIG_DESTINO_REGION: ${LILICA_BACKUP_S3_REGIAO:-}
+      RCLONE_CONFIG_DESTINO_ACCESS_KEY_ID: ${LILICA_BACKUP_S3_ID:-}
+      RCLONE_CONFIG_DESTINO_SECRET_ACCESS_KEY: ${LILICA_BACKUP_S3_SEGREDO:-}
+    volumes:
+      - backups:/backups
+    networks: [dados, saida]
+    read_only: true
+    tmpfs: ["/tmp"]
+    cap_drop: [ALL]
+    mem_limit: ${LILICA_BACKUP_MEMORIA:-192m}
+
+networks:
+  borda:
+  # Só para o backup alcançar o destino externo.
+  saida:
+  dados:
+    internal: true
+
+volumes:
+  pgdata:
+  backups:

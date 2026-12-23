@@ -1,0 +1,56 @@
+# Nginx do servidor, na frente do container da web.
+# Copie para /etc/nginx/sites-available/lilica e troque SEU_DOMINIO.
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name SEU_DOMINIO;
+    access_log off;
+    error_log /var/log/nginx/lilica.erro.log crit;
+
+    location /.well-known/acme-challenge/ {
+        root /var/www/html;
+    }
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name SEU_DOMINIO;
+
+    ssl_certificate /etc/letsencrypt/live/SEU_DOMINIO/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/SEU_DOMINIO/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:lilica:1m;
+    ssl_session_tickets off;
+    server_tokens off;
+
+    # O log comum gravaria o código do convite e o nome do remédio buscado. O
+    # container da web já registra cada pedido, sem esses dois dados.
+    access_log off;
+    # Abaixo de crit, o Nginx grava a linha inteira do pedido.
+    error_log /var/log/nginx/lilica.erro.log crit;
+
+    client_max_body_size 1m;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    # O endereço do cliente entra por último. A web só confia nesse.
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 35s;
+
+    # A porta das duas é a de LILICA_WEB_PORTA.
+    location / {
+        proxy_pass http://127.0.0.1:8090;
+    }
+    # Exportar e apagar podem levar 10 minutos. Veja app/nginx.conf.
+    location ~ ^/api/pacientes/[^/]+/(exportacao|apagar)$ {
+        proxy_pass http://127.0.0.1:8090;
+        proxy_read_timeout 620s;
+    }
+}

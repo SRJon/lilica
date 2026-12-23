@@ -1,0 +1,120 @@
+name: ci
+
+# Roda as frentes em cada push. Na main, quem roda é o deploy, que chama este workflow.
+# Gatilho de PR de fora não alcança credencial: o arquivo não usa nenhuma.
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/lilica-go
+          key: lilica-go-${{ runner.os }}-${{ hashFiles('backend/go.sum') }}
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Testes do backend
+        # O binário com tudo montado não cabe nos 1536m padrão.
+        env:
+          LILICA_GO_MEMORIA: 2048m
+        run: bash scripts/testar-backend.sh
+      - name: Contrato do backend
+        run: bash backend/contrato/comparar.sh
+      - name: Imagem do backend
+        run: docker build backend
+
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+      - name: Instalar dependências
+        run: npm ci --prefix app --no-audit --no-fund
+      - name: Testes do app
+        run: npm --prefix app test
+      - name: Tipos do app
+        run: npm --prefix app run tipos
+      - name: Imagem da web, com o export do Expo
+        run: docker build app
+
+  subida:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Subida por um comando
+        run: bash scripts/testes/compose.sh
+      - name: Manual, backup e restauração com dados da API
+        run: bash scripts/testes/restauracao.sh
+
+  ponta-a-ponta:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A família no navegador, contra a API real
+        run: bash scripts/testes/e2e.sh
+
+  segredos:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Testes do verificador de segredos
+        run: bash scripts/testar-verificar-segredos.sh
+      - name: Verificar segredos no histórico e na árvore
+        run: bash scripts/verificar-segredos.sh
+
+  infra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: shellcheck nos scripts
+        run: |
+          mapfile -t scripts < <(git ls-files '*.sh')
+          docker run --rm -v "$PWD:/mnt" -w /mnt koalaman/shellcheck:v0.11.0 "${scripts[@]}"
+      - name: actionlint nos workflows
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7
+      - name: Teste da troca de imagens no servidor
+        run: bash scripts/testes/implantar.sh
+      - name: Teste do preparo do servidor
+        run: bash scripts/testes/preparar.sh
+      - name: Testes do backup
+        run: bash scripts/testes/backup.sh
+      - name: Complexidade ciclomática
+        # Teste fica fora: é sequência de asserção, e o número não diz nada dela.
+        run: >-
+          pipx run lizard==1.26.2 --CCN 15 -x '*/node_modules/*'
+          -x '*_test.go' -x '*.test.ts' -x '*.test.tsx' backend app/src

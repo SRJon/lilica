@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lilica, acesso</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<main class="acesso"></main>
+<script src="base.js"></script>
+<script>
+const marca='<p class="marca-app"><i aria-hidden="true"></i>Lilica</p><p class="marca-nome">cuidado com idoso</p>';
+const tel=(v='')=>`<div class="campo"><label class="rotulo" for="tel">Telefone com DDD</label><input class="entrada" id="tel" data-campo="tel" type="tel" autocomplete="username" value="${v}"><p class="erro" role="alert" hidden>Preencha o telefone.</p></div>`;
+const regra='Use 8 caracteres ou mais.';
+const fim=(t,x)=>`${marca}<h1>${t}</h1><p style="margin:var(--e3) 0 var(--e6)">${x}</p><a class="botao principal cheia" href="#Entrar">Ir para Entrar</a>`;
+const T={
+'Entrar':()=>`${marca}<h1>Entrar</h1><form class="pilha" style="margin-top:var(--e6)" novalidate>${tel()}${F.senha('senha','Senha')}<button class="botao principal">Entrar</button></form><p style="margin-top:var(--e6)">Esqueceu a senha? Peça um link novo ao responsável.</p>`,
+'Senha errada':()=>`${marca}<h1>Entrar</h1><form class="pilha" style="margin-top:var(--e6)" novalidate><div class="aviso grave" role="alert"><h2>Telefone ou senha não confere</h2><p>Verifique o DDD e tente de novo.</p></div>${tel('(11) 90000-0001')}${F.senha('senha','Senha')}<button class="botao principal">Entrar</button></form><p style="margin-top:var(--e6)">Esqueceu a senha? Peça um link novo ao responsável.</p>`,
+'Convite':()=>convite(''),
+'Telefone já tem conta':()=>convite(`<div class="aviso grave" role="alert"><h2>Este telefone já tem conta</h2><p>O convite só cria conta nova. Entre com a sua senha, ou peça ao responsável para reativar o seu acesso.</p><div class="linha-botoes"><a class="botao" href="#Entrar">Ir para Entrar</a></div></div>`,'(11) 90000-0002'),
+'Convite vencido':()=>fim('Este convite não vale mais','Cada convite vale 48 horas e um só uso. Peça outro a quem convidou você.'),
+'Nova senha':()=>`${marca}<h1>Criar nova senha</h1><p style="margin:var(--e2) 0 var(--e6)">O link é só da sua conta, Ana.</p><form class="pilha" novalidate>${F.senha('senha','Nova senha',regra)}<button class="botao principal">Salvar senha</button></form>`,
+'Link vencido':()=>fim('Este link não vale mais','O link de nova senha vale 48 horas e um só uso. Peça outro ao responsável.')};
+function convite(aviso,t=''){return `${marca}<h1>Marcos convidou você para a equipe</h1><p style="margin:var(--e2) 0 var(--e6)">Você entra como cuidadora.</p><form class="pilha" novalidate>${aviso}${`<div class="campo"><label class="rotulo" for="nome">Seu nome</label><input class="entrada" id="nome" data-campo="nome" autocomplete="name" value="${t?'Bia':''}"><p class="apoio">Ele aparece em cada registro que você fizer.</p><p class="erro" role="alert" hidden>Preencha o seu nome.</p></div>`}${tel(t)}${F.senha('senha','Crie uma senha',regra)}<div class="campo">${F.caixa('termo','Li e aceito o termo de uso dos dados')}<div><button type="button" class="botao" id="termo">Ler o termo</button></div><p class="erro" role="alert" hidden>Aceite o termo para criar a conta.</p></div><button class="botao principal">Criar conta</button></form>`}
+pagina({casos:Object.keys(T),pinta(c){
+  $('main').innerHTML=T[c]();
+  if($('#termo'))$('#termo').onclick=()=>folha('Termo de uso dos dados','<div class="pilha"><p>O Lilica guarda dados de saúde da pessoa cuidada. Só a equipe dela vê esses dados.</p><p>Os dados ficam num servidor na Alemanha.</p><p>O responsável pode exportar ou apagar tudo.</p><p class="apoio">Texto de exemplo. O termo final passa por revisão antes do uso.</p></div>');
+  const f=$('main form');if(!f)return;
+  f.onsubmit=e=>{e.preventDefault();for(const k of['nome','tel','senha'])if(f.querySelector(`[data-campo=${k}]`)&&!exige(f,k))return;
+    if(f.querySelector('.senha + .apoio')&&le(f,'senha').length<8){const er=f.querySelector('[data-campo=senha]').closest('.campo').querySelector('.erro');er.textContent=regra;er.hidden=false;f.querySelector('[data-campo=senha]').focus();return}
+    if(f.querySelector('[data-campo=termo]')&&!exige(f,'termo'))return;
+    if(c==='Nova senha'){location.hash='Entrar';recado('Senha salva. Entre com ela.')}else location.href='prototipo.html#hoje'};
+}});
+</script></body></html>

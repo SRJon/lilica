@@ -1,0 +1,351 @@
+{
+  "url_base": "http://127.0.0.1:4310",
+  "iniciar": "npm --prefix app run simulado",
+  "pronto_em_s": 30,
+  "viewports": [
+    "320x700",
+    "360x740",
+    "375x812",
+    "390x844",
+    "430x932",
+    "768x1024",
+    "1440x900"
+  ],
+  "telas": {
+    "entrar": {
+      "rota": "/entrar?cenario=fora",
+      "papel": "acessar",
+      "esperar": "[data-testid=\"entrar-telefone\"]",
+      "acao_principal": [
+        "[data-testid=\"entrar-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"entrar-telefone\"]",
+        "[data-testid=\"entrar-senha\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"entrar-telefone\"]",
+        "[data-testid=\"entrar-senha\"]"
+      ]
+    },
+    "convite": {
+      "rota": "/convite?cenario=fora#codigo-valido",
+      "papel": "criar conta pelo link",
+      "esperar": "[data-testid=\"convite-nome\"]",
+      "acao_principal": [
+        "[data-testid=\"convite-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"convite-nome\"]",
+        "[data-testid=\"convite-telefone\"]",
+        "[data-testid=\"convite-senha\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"convite-nome\"]",
+        "[data-testid=\"convite-telefone\"]",
+        "[data-testid=\"convite-senha\"]"
+      ]
+    },
+    "convite-vencido": {
+      "rota": "/convite#codigo-vencido",
+      "papel": "entender que o convite venceu",
+      "esperar": "[data-testid=\"convite-vencido\"]",
+      "primeira_dobra": [
+        "[data-testid=\"convite-vencido\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"convite-vencido\"]"
+      ]
+    },
+    "hoje": {
+      "rota": "/",
+      "papel": "registrar o turno",
+      "esperar": "[data-testid=\"hoje-plantao\"]",
+      "acao_principal": [
+        "[data-testid=\"hoje-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"hoje-plantao\"]",
+        "[data-testid=\"hoje-proxima-dose\"]",
+        "[data-testid=\"hoje-atrasadas\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"hoje-plantao\"]",
+        "[data-testid=\"hoje-proxima-dose\"]",
+        "[data-testid=\"hoje-atrasadas\"]"
+      ]
+    },
+    "hoje-vazio": {
+      "rota": "/?cenario=vazio",
+      "papel": "registrar o turno sem dose no dia",
+      "esperar": "[data-testid=\"hoje-plantao\"]",
+      "acao_principal": [
+        "[data-testid=\"hoje-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"hoje-plantao\"]",
+        "[data-testid=\"hoje-proxima-dose\"]",
+        "[data-testid=\"hoje-atrasadas\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"hoje-plantao\"]",
+        "[data-testid=\"hoje-proxima-dose\"]",
+        "[data-testid=\"hoje-atrasadas\"]",
+        "[data-testid=\"hoje-sem-dose\"]"
+      ]
+    },
+    "hoje-conflito": {
+      "rota": "/?cenario=conflito",
+      "papel": "resolver dose em conflito",
+      "esperar": "[data-testid=\"hoje-plantao\"]",
+      "acao_principal": [
+        "[data-testid=\"hoje-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"hoje-plantao\"]",
+        "[data-testid=\"hoje-conflito\"]",
+        "[data-testid=\"hoje-proxima-dose\"]",
+        "[data-testid=\"hoje-atrasadas\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"hoje-plantao\"]",
+        "[data-testid=\"hoje-conflito\"]",
+        "[data-testid=\"hoje-proxima-dose\"]",
+        "[data-testid=\"hoje-atrasadas\"]"
+      ]
+    },
+    "registrar": {
+      "rota": "/registrar",
+      "papel": "anotar um cuidado",
+      "esperar": "[data-testid=\"registrar-tipos\"]",
+      "acao_principal": [
+        "[data-testid=\"registrar-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"registrar-tipos\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"registrar-tipos\"]"
+      ]
+    },
+    "registrar-refeicao": {
+      "rota": "/registrar?tipo=refeicao",
+      "papel": "anotar uma refeição",
+      "esperar": "[data-testid=\"registrar-tipos\"]",
+      "acao_principal": [
+        "[data-testid=\"registrar-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"registrar-tipos\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"registrar-tipos\"]",
+        "[data-testid=\"registrar-formulario\"]"
+      ]
+    },
+    "linha-do-tempo": {
+      "rota": "/linha-do-tempo",
+      "papel": "saber como foi o dia",
+      "esperar": "[data-testid=\"linha-do-tempo-resumo\"]",
+      "acao_principal": [
+        "[data-testid=\"linha-do-tempo-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"linha-do-tempo-resumo\"]",
+        "[data-testid=\"linha-do-tempo-item\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"linha-do-tempo-resumo\"]",
+        "[data-testid=\"linha-do-tempo-item\"]"
+      ]
+    },
+    "linha-do-tempo-vazia": {
+      "rota": "/linha-do-tempo?cenario=vazio",
+      "papel": "saber que o dia não tem registro",
+      "esperar": "[data-testid=\"linha-do-tempo-resumo\"]",
+      "acao_principal": [
+        "[data-testid=\"linha-do-tempo-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"linha-do-tempo-resumo\"]",
+        "[data-testid=\"linha-do-tempo-vazia\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"linha-do-tempo-resumo\"]",
+        "[data-testid=\"linha-do-tempo-vazia\"]"
+      ]
+    },
+    "remedios": {
+      "rota": "/remedios",
+      "papel": "ver o que vai acabar",
+      "esperar": "[data-testid=\"remedios-item\"]",
+      "acao_principal": [
+        "[data-testid=\"remedios-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedios-item\"]",
+        "[data-testid=\"remedios-prazo\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedios-item\"]",
+        "[data-testid=\"remedios-prazo\"]"
+      ]
+    },
+    "remedios-vazio": {
+      "rota": "/remedios?cenario=vazio",
+      "papel": "cadastrar o primeiro remédio",
+      "esperar": "[data-testid=\"remedios-vazio\"]",
+      "acao_principal": [
+        "[data-testid=\"remedios-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedios-vazio\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedios-vazio\"]"
+      ]
+    },
+    "remedio-novo": {
+      "rota": "/remedios/novo",
+      "papel": "cadastrar um remédio",
+      "esperar": "[data-testid=\"remedio-form-acao\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-form-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-form-nome\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-form-nome\"]",
+        "[data-testid=\"remedio-form-unidade\"]"
+      ]
+    },
+    "remedio-ficha": {
+      "rota": "/remedios/11111111-1111-4111-8111-111111111111",
+      "papel": "manter a prescrição",
+      "esperar": "[data-testid=\"remedio-ficha-saldo\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-ficha-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-ficha-saldo\"]",
+        "[data-testid=\"remedio-ficha-prazo\"]",
+        "[data-testid=\"remedio-ficha-horarios\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-ficha-saldo\"]",
+        "[data-testid=\"remedio-ficha-prazo\"]",
+        "[data-testid=\"remedio-ficha-horarios\"]"
+      ]
+    },
+    "remedio-cadastro": {
+      "rota": "/remedios/11111111-1111-4111-8111-111111111111/cadastro",
+      "papel": "corrigir o cadastro do remédio",
+      "esperar": "[data-testid=\"remedio-form-acao\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-form-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-form-nome\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-form-nome\"]",
+        "[data-testid=\"remedio-form-unidade\"]"
+      ]
+    },
+    "remedio-prescricao": {
+      "rota": "/remedios/11111111-1111-4111-8111-111111111111/prescricao",
+      "papel": "alterar a prescrição",
+      "esperar": "[data-testid=\"remedio-prescricao-quantidade\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-prescricao-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-prescricao-quantidade\"]",
+        "[data-testid=\"remedio-prescricao-horarios\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-prescricao-quantidade\"]",
+        "[data-testid=\"remedio-prescricao-horarios\"]"
+      ]
+    },
+    "remedio-estoque": {
+      "rota": "/remedios/11111111-1111-4111-8111-111111111111/estoque?modo=entrada",
+      "papel": "dar entrada e contar",
+      "esperar": "[data-testid=\"remedio-estoque-saldo\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-estoque-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-estoque-saldo\"]",
+        "[data-testid=\"remedio-estoque-quantidade\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-estoque-saldo\"]",
+        "[data-testid=\"remedio-estoque-quantidade\"]"
+      ]
+    },
+    "reposicao": {
+      "rota": "/reposicoes",
+      "papel": "comprar a tempo",
+      "esperar": "[data-testid=\"reposicao-situacao\"]",
+      "acao_principal": [
+        "[data-testid=\"reposicao-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"reposicao-situacao\"]",
+        "[data-testid=\"reposicao-responsavel\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"reposicao-situacao\"]",
+        "[data-testid=\"reposicao-responsavel\"]"
+      ]
+    },
+    "reposicao-vazia": {
+      "rota": "/reposicoes?cenario=vazio",
+      "papel": "saber que nada falta",
+      "esperar": "[data-testid=\"reposicao-vazia\"]",
+      "primeira_dobra": [
+        "[data-testid=\"reposicao-vazia\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"reposicao-vazia\"]"
+      ]
+    },
+    "equipe": {
+      "rota": "/equipe",
+      "papel": "controlar acesso",
+      "esperar": "[data-testid=\"equipe-pessoa\"]",
+      "acao_principal": [
+        "[data-testid=\"equipe-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"equipe-pessoa\"]",
+        "[data-testid=\"equipe-papel\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"equipe-pessoa\"]",
+        "[data-testid=\"equipe-papel\"]",
+        "[data-testid=\"equipe-convite-pendente\"]"
+      ]
+    },
+    "paciente-dados": {
+      "rota": "/equipe/paciente",
+      "papel": "alterar, exportar e apagar os dados",
+      "esperar": "[data-testid=\"paciente-dados-nome\"]",
+      "acao_principal": [
+        "[data-testid=\"paciente-dados-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"paciente-dados-nome\"]",
+        "[data-testid=\"paciente-dados-alergias\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"paciente-dados-nome\"]",
+        "[data-testid=\"paciente-dados-alergias\"]",
+        "[data-testid=\"paciente-dados-exportar\"]",
+        "[data-testid=\"paciente-dados-apagar\"]"
+      ]
+    }
+  }
+}

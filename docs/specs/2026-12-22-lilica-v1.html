@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Lilica - cuidado com idoso</title><style>:root {
+  /* Surfaces */
+  --st-bg:           #FAF9F5;  /* page background, warm off-white */
+  --st-bg-alt:       #F0EEE6;  /* alternate surface, chips */
+  --st-surface:      #FFFFFF;  /* cards, elevated surfaces */
+  --st-border:       #E3DACC;  /* warm border, primary divider */
+  --st-border-soft:  #F0EEE6;  /* subtle separator */
+  --st-ink:          #141413;  /* primary text, near-black, warm */
+  --st-ink-soft:     #3D3D3A;  /* strong-but-not-headline text */
+  --st-ink-muted:    #87867F;  /* meta, captions, eyebrow */
+  --st-ink-faint:    #D1CFC5;  /* placeholder, decorative numbers */
+
+  /* Accents */
+  --st-accent:       #D97757;  /* terracotta, primary accent */
+  --st-accent-soft:  #F5E1D4;  /* tinted bg for accent chips/callouts */
+  --st-rose:         #E0897A;  /* soft rose, secondary emphasis */
+  --st-rose-soft:    #F8DDD5;
+
+  /* Status */
+  --st-olive:        #788C5D;  /* "safe", "resolved", "passing" */
+  --st-olive-soft:   #DCE3CC;
+  --st-olive-light:  #A3B88A;  /* lighter olive, decorative */
+  --st-amber:        #B47A3C;  /* "worth a look", "warning" */
+  --st-amber-soft:   #EDD9B7;
+  --st-crimson:      #B0533C;  /* "needs attention", "blocker" */
+  --st-crimson-soft: #F0CFC3;
+  --st-azure:        #3D6688;  /* "info", "note" */
+  --st-azure-soft:   #CDDAE6;
+
+  /* Inverted (for TL;DR box) */
+  --st-invert-bg:    #141413;
+  --st-invert-ink:   #F0EEE6;
+
+  /* Typography */
+  --st-font-serif: ui-serif, "Iowan Old Style", "Apple Garamond", Baskerville,
+                   "Times New Roman", "Droid Serif", Times, "Source Serif Pro",
+                   serif;
+  --st-font-sans:  system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+                   Roboto, "Helvetica Neue", Arial, sans-serif;
+  --st-font-mono:  ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas,
+                   "Liberation Mono", monospace;
+
+  /* Spacing (4px base) */
+  --st-space-1: 0.25rem;
+  --st-space-2: 0.5rem;
+  --st-space-3: 0.75rem;
+  --st-space-4: 1rem;
+  --st-space-5: 1.25rem;
+  --st-space-6: 1.5rem;
+  --st-space-8: 2rem;
+  --st-space-10: 2.5rem;
+  --st-space-12: 3rem;
+  --st-space-16: 4rem;
+  --st-space-20: 5rem;
+
+  /* Radius and shadow */
+  --st-radius-sm: 4px;
+  --st-radius:    8px;
+  --st-radius-lg: 12px;
+  --st-radius-xl: 16px;
+  --st-shadow:    0 1px 2px rgba(20, 20, 19, 0.04),
+                  0 2px 8px rgba(20, 20, 19, 0.04);
+
+  /* Layout */
+  --st-content-width: 1100px;    /* main column — wide enough for 80-col code blocks */
+  --st-wide-width:    1320px;    /* with sidebar nav */
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0; padding: 0;
+  font-family: var(--st-font-sans);
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--st-ink);
+  background: var(--st-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.st-doc {
+  max-width: var(--st-content-width);
+  margin: 0 auto;
+  padding: var(--st-space-16) var(--st-space-6) var(--st-space-12);
+}
+
+/* Eyebrow text */
+.st-eyebrow {
+  font-family: var(--st-font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  margin: 0 0 var(--st-space-4);
+}
+
+/* Title */
+.st-title {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: clamp(2rem, 5vw, 2.75rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--st-ink);
+  margin: 0 0 var(--st-space-6);
+}
+.st-title em.st-accent {
+  font-style: italic;
+  color: var(--st-accent);
+  font-weight: 500;
+}
+
+/* Lede */
+.st-lede {
+  font-size: 1.1rem;
+  line-height: 1.6;
+  color: var(--st-ink-soft);
+  margin: 0 0 var(--st-space-8);
+  max-width: 60ch;
+}
+
+/* Section headings */
+h2 {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: clamp(1.4rem, 3vw, 1.75rem);
+  letter-spacing: -0.005em;
+  margin: var(--st-space-16) 0 var(--st-space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--st-space-3);
+}
+h3 {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: 1.2rem;
+  margin: var(--st-space-8) 0 var(--st-space-3);
+}
+h4 {
+  font-family: var(--st-font-sans);
+  font-weight: 600;
+  font-size: 1rem;
+  margin: var(--st-space-6) 0 var(--st-space-2);
+}
+
+/* Section number chip — used inside h2 */
+.st-section-num {
+  display: inline-block;
+  font-family: var(--st-font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  background: var(--st-bg-alt);
+  color: var(--st-ink-muted);
+  padding: 3px var(--st-space-2);
+  border-radius: var(--st-radius-sm);
+  letter-spacing: 0.05em;
+  vertical-align: middle;
+}
+
+p { margin: 0 0 var(--st-space-4); }
+a {
+  color: var(--st-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover { color: var(--st-rose); }
+
+ul, ol { margin: 0 0 var(--st-space-4); padding-left: var(--st-space-6); }
+li { margin-bottom: var(--st-space-2); line-height: 1.6; }
+li::marker { color: var(--st-accent); }
+
+strong { font-weight: 600; color: var(--st-ink); }
+em { color: var(--st-ink-soft); font-style: italic; }
+
+hr {
+  border: none;
+  border-top: 1px solid var(--st-border);
+  margin: var(--st-space-10) 0;
+}
+
+/* Inline code */
+code {
+  font-family: var(--st-font-mono);
+  font-size: 0.88em;
+  background: var(--st-bg-alt);
+  padding: 2px 6px;
+  border-radius: var(--st-radius-sm);
+  color: var(--st-ink);
+}
+
+/* Code blocks */
+pre {
+  background: var(--st-invert-bg);
+  color: var(--st-invert-ink);
+  padding: var(--st-space-4) var(--st-space-5);
+  border-radius: var(--st-radius);
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  margin: var(--st-space-4) 0;
+  /* min-width:0 lets the block shrink and scroll inside a flex/grid parent.
+     Without it, flex's default min-width:auto makes long code overflow the page. */
+  min-width: 0;
+  max-width: 100%;
+}
+pre code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+/* Status pills (row under title) */
+.st-pills {
+  display: flex;
+  gap: var(--st-space-2);
+  flex-wrap: wrap;
+  margin: 0 0 var(--st-space-6);
+}
+.st-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--st-space-2);
+  padding: 4px var(--st-space-3);
+  border-radius: 999px;
+  font-family: var(--st-font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+  background: var(--st-bg-alt);
+  color: var(--st-ink-soft);
+  border: 1px solid var(--st-border-soft);
+}
+.st-pill .st-pill-label {
+  color: var(--st-ink-muted);
+}
+.st-pill .st-pill-value {
+  color: var(--st-ink);
+  font-weight: 500;
+}
+.st-pill--accent  { background: var(--st-accent-soft);  color: var(--st-accent);  border-color: transparent; }
+.st-pill--olive   { background: var(--st-olive-soft);   color: var(--st-olive);   border-color: transparent; }
+.st-pill--amber   { background: var(--st-amber-soft);   color: var(--st-amber);   border-color: transparent; }
+.st-pill--crimson { background: var(--st-crimson-soft); color: var(--st-crimson); border-color: transparent; }
+.st-pill--azure   { background: var(--st-azure-soft);   color: var(--st-azure);   border-color: transparent; }
+
+/* TL;DR / inverted box */
+.st-tldr {
+  background: var(--st-invert-bg);
+  color: var(--st-invert-ink);
+  padding: var(--st-space-6) var(--st-space-6);
+  border-radius: var(--st-radius);
+  margin: 0 0 var(--st-space-10);
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+.st-tldr-label {
+  font-family: var(--st-font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-2);
+}
+.st-tldr p { margin: 0; }
+.st-tldr strong {
+  color: #FFFFFF;
+}
+.st-tldr em {
+  color: var(--st-accent-soft);
+  font-style: italic;
+}
+.st-tldr code {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--st-invert-ink);
+}
+
+/* Stats row (effort, files, risk, etc.) */
+.st-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--st-space-3);
+  margin: 0 0 var(--st-space-10);
+}
+.st-stat {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-4);
+}
+.st-stat-label {
+  font-family: var(--st-font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-2);
+}
+.st-stat-value {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: 1.15rem;
+  color: var(--st-ink);
+}
+.st-stat--accent .st-stat-value { color: var(--st-accent); }
+
+/* Timeline (vertical, used in plans + incident reports) */
+.st-timeline {
+  position: relative;
+  margin: var(--st-space-6) 0;
+  padding-left: var(--st-space-6);
+  border-left: 1px solid var(--st-border);
+}
+.st-timeline-item {
+  position: relative;
+  padding-bottom: var(--st-space-6);
+}
+.st-timeline-item:last-child { padding-bottom: 0; }
+.st-timeline-dot {
+  position: absolute;
+  left: calc(-1 * var(--st-space-6) - 5px);
+  top: 6px;
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: var(--st-ink-muted);
+  border: 2px solid var(--st-bg);
+}
+.st-timeline-dot--accent  { background: var(--st-accent); }
+.st-timeline-dot--olive   { background: var(--st-olive); }
+.st-timeline-dot--crimson { background: var(--st-crimson); }
+.st-timeline-dot--hollow {
+  background: var(--st-bg);
+  border: 2px solid var(--st-accent);
+}
+.st-timeline-meta {
+  font-family: var(--st-font-mono);
+  font-size: 0.75rem;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-1);
+}
+.st-timeline-title {
+  font-weight: 600;
+  margin: 0 0 var(--st-space-2);
+}
+.st-timeline-desc {
+  color: var(--st-ink-soft);
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+/* Tag chips (file paths, tech, etc.) */
+.st-tag {
+  display: inline-block;
+  font-family: var(--st-font-mono);
+  font-size: 0.78rem;
+  background: var(--st-bg-alt);
+  color: var(--st-ink-soft);
+  padding: 2px var(--st-space-2);
+  border-radius: var(--st-radius-sm);
+  margin: 2px 4px 2px 0;
+}
+
+/* Risk map (used in code review) */
+.st-risk-map {
+  display: flex;
+  gap: var(--st-space-2);
+  flex-wrap: wrap;
+  margin: var(--st-space-3) 0;
+}
+.st-risk-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--st-space-2);
+  font-family: var(--st-font-mono);
+  font-size: 0.82rem;
+  padding: 6px var(--st-space-3);
+  border-radius: var(--st-radius);
+  background: var(--st-bg-alt);
+  color: var(--st-ink-soft);
+}
+.st-risk-item::before {
+  content: "";
+  display: inline-block;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--st-olive);
+}
+.st-risk-item--watch        { background: var(--st-amber-soft);   color: var(--st-amber); }
+.st-risk-item--watch::before { background: var(--st-amber); }
+.st-risk-item--attention    { background: var(--st-crimson-soft); color: var(--st-crimson); }
+.st-risk-item--attention::before { background: var(--st-crimson); }
+.st-risk-legend {
+  display: flex;
+  gap: var(--st-space-4);
+  font-family: var(--st-font-mono);
+  font-size: 0.75rem;
+  color: var(--st-ink-muted);
+  margin-top: var(--st-space-2);
+}
+.st-risk-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.st-risk-legend-item::before {
+  content: "";
+  display: inline-block;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+}
+.st-risk-legend-item.safe::before      { background: var(--st-olive); }
+.st-risk-legend-item.watch::before     { background: var(--st-amber); }
+.st-risk-legend-item.attention::before { background: var(--st-crimson); }
+
+/* Callouts */
+.st-callout {
+  background: var(--st-bg-alt);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-4) var(--st-space-5);
+  margin: var(--st-space-4) 0;
+}
+.st-callout-label {
+  font-family: var(--st-font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-2);
+}
+.st-callout p:last-child { margin-bottom: 0; }
+.st-callout--accent   { background: var(--st-accent-soft); }
+.st-callout--accent .st-callout-label { color: var(--st-accent); }
+.st-callout--olive    { background: var(--st-olive-soft); }
+.st-callout--olive .st-callout-label { color: var(--st-olive); }
+.st-callout--amber    { background: var(--st-amber-soft); }
+.st-callout--amber .st-callout-label { color: var(--st-amber); }
+.st-callout--crimson  { background: var(--st-crimson-soft); }
+.st-callout--crimson .st-callout-label { color: var(--st-crimson); }
+.st-callout--azure    { background: var(--st-azure-soft); }
+.st-callout--azure .st-callout-label { color: var(--st-azure); }
+
+/* Cards (for exploration/alternatives, design options) */
+.st-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--st-space-4);
+  margin: var(--st-space-6) 0;
+}
+.st-card {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--st-space-3);
+}
+.st-card-eyebrow {
+  font-family: var(--st-font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+}
+.st-card-title {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: 1.15rem;
+  margin: 0;
+}
+.st-card-body {
+  font-size: 0.95rem;
+  color: var(--st-ink-soft);
+  margin: 0;
+  flex: 1;
+}
+
+/* Tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: var(--st-space-4) 0;
+  font-size: 0.92rem;
+  background: var(--st-surface);
+  border-radius: var(--st-radius);
+  overflow: hidden;
+  border: 1px solid var(--st-border);
+}
+thead { background: var(--st-bg-alt); }
+th {
+  text-align: left;
+  padding: var(--st-space-3) var(--st-space-4);
+  font-family: var(--st-font-mono);
+  font-weight: 500;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  border-bottom: 1px solid var(--st-border);
+}
+td {
+  padding: var(--st-space-3) var(--st-space-4);
+  border-bottom: 1px solid var(--st-border-soft);
+  vertical-align: top;
+}
+tr:last-child td { border-bottom: none; }
+
+/* Checklist
+   The li is NOT a flex container. A checklist item can hold rich content
+   (<pre>, <code>, <br>, prose), and flex would turn each child into a
+   separate flex item — text collapses into narrow columns and code blocks
+   overflow. The checkbox is an absolutely positioned marker instead. */
+.st-checklist { list-style: none; padding: 0; margin: var(--st-space-4) 0; }
+.st-checklist li {
+  position: relative;
+  padding: var(--st-space-3) 0 var(--st-space-3) calc(14px + var(--st-space-3));
+  border-bottom: 1px solid var(--st-border-soft);
+  min-width: 0;
+}
+.st-checklist li:last-child { border-bottom: none; }
+.st-checklist li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(var(--st-space-3) + 0.3em);
+  width: 14px; height: 14px;
+  border: 1.5px solid var(--st-ink-muted);
+  border-radius: 3px;
+}
+.st-checklist li.done {
+  color: var(--st-ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--st-ink-faint);
+}
+.st-checklist li.done::before {
+  background: var(--st-olive);
+  border-color: var(--st-olive);
+}
+
+/* Collapsibles */
+details {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-3) var(--st-space-4);
+  margin: var(--st-space-3) 0;
+}
+details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--st-ink);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--st-space-2);
+}
+details summary::before {
+  content: "▸";
+  color: var(--st-accent);
+  font-size: 0.85rem;
+  transition: transform 0.15s;
+}
+details[open] summary::before { transform: rotate(90deg); }
+details > *:not(summary) { margin-top: var(--st-space-3); }
+
+/* Diagrams */
+.st-diagram {
+  display: block;
+  margin: var(--st-space-6) auto;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Diff block (code review) */
+.st-diff {
+  background: var(--st-invert-bg);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-3) 0;
+  overflow-x: auto;
+  font-family: var(--st-font-mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  margin: var(--st-space-4) 0;
+}
+.st-diff-hunk {
+  padding: 2px var(--st-space-4);
+  color: var(--st-ink-muted);
+  background: rgba(255, 255, 255, 0.04);
+}
+.st-diff-line {
+  display: flex;
+  padding: 1px var(--st-space-4);
+  color: var(--st-invert-ink);
+  white-space: pre;
+}
+.st-diff-num {
+  display: inline-block;
+  width: 2.5em;
+  color: var(--st-ink-muted);
+  flex-shrink: 0;
+  text-align: right;
+  padding-right: var(--st-space-3);
+  user-select: none;
+}
+.st-diff-add { background: rgba(120, 140, 93, 0.15); }
+.st-diff-add .st-diff-content { color: #C5D9A8; }
+.st-diff-del { background: rgba(176, 83, 60, 0.18); }
+.st-diff-del .st-diff-content { color: #E8B2A1; }
+
+/* PR header card */
+.st-pr-header {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-5) var(--st-space-6);
+  margin: 0 0 var(--st-space-8);
+}
+.st-pr-eyebrow {
+  font-family: var(--st-font-mono);
+  font-size: 0.78rem;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-2);
+}
+.st-pr-title {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: 1.65rem;
+  margin: 0 0 var(--st-space-4);
+}
+.st-pr-meta {
+  display: flex;
+  gap: var(--st-space-4);
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+}
+.st-pr-author {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--st-space-2);
+}
+.st-pr-avatar {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  background: var(--st-accent);
+  color: var(--st-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--st-font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.st-pr-branch {
+  font-family: var(--st-font-mono);
+  font-size: 0.85rem;
+  background: var(--st-bg-alt);
+  padding: 4px var(--st-space-2);
+  border-radius: var(--st-radius-sm);
+}
+
+/* Footer */
+.st-footer {
+  text-align: center;
+  padding: var(--st-space-8) var(--st-space-6) var(--st-space-12);
+  color: var(--st-ink-muted);
+  font-size: 0.85rem;
+}
+.st-mono { font-family: var(--st-font-mono); font-size: 0.85em; }
+
+/* Wide layout (for docs with sidebar TOC) */
+.st-doc--wide {
+  max-width: var(--st-wide-width);
+  display: grid;
+  grid-template-columns: 1fr 200px;
+  gap: var(--st-space-12);
+}
+.st-toc {
+  position: sticky;
+  top: var(--st-space-8);
+  font-family: var(--st-font-mono);
+  font-size: 0.82rem;
+  align-self: start;
+}
+.st-toc-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-3);
+}
+.st-toc ul { list-style: none; padding: 0; margin: 0; }
+.st-toc li { margin-bottom: var(--st-space-2); }
+.st-toc a {
+  color: var(--st-ink-soft);
+  text-decoration: none;
+}
+.st-toc a:hover { color: var(--st-accent); }
+
+@media (max-width: 768px) {
+  .st-doc { padding: var(--st-space-8) var(--st-space-4) var(--st-space-8); }
+  .st-doc--wide { grid-template-columns: 1fr; }
+  .st-toc { position: static; }
+}
+
+:root{color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not(:has(#t-claro:checked)){--st-bg:#1A1917;--st-bg-alt:#2A2825;--st-surface:#22201E;--st-border:#45413A;--st-border-soft:#34312C;--st-ink:#F0EEE6;--st-ink-soft:#D1CFC5;--st-ink-muted:#A3A198;--st-ink-faint:#5A574F;--st-accent:#E8916F;--st-accent-soft:#4A2E22;--st-olive:#A3B88A;--st-olive-soft:#333C28;--st-amber:#DDAA6C;--st-amber-soft:#46351F;--st-crimson:#E58D75;--st-crimson-soft:#4A2A21;--st-invert-bg:#0F0E0D;color-scheme:dark;}}
+:root:has(#t-escuro:checked){--st-bg:#1A1917;--st-bg-alt:#2A2825;--st-surface:#22201E;--st-border:#45413A;--st-border-soft:#34312C;--st-ink:#F0EEE6;--st-ink-soft:#D1CFC5;--st-ink-muted:#A3A198;--st-ink-faint:#5A574F;--st-accent:#E8916F;--st-accent-soft:#4A2E22;--st-olive:#A3B88A;--st-olive-soft:#333C28;--st-amber:#DDAA6C;--st-amber-soft:#46351F;--st-crimson:#E58D75;--st-crimson-soft:#4A2A21;--st-invert-bg:#0F0E0D;color-scheme:dark;}
+.tema{border:0;padding:0;margin:0 0 var(--st-space-6);display:flex;gap:var(--st-space-4);font-family:var(--st-font-mono);font-size:.8rem;color:var(--st-ink-soft)}
+.rola{overflow-x:auto}
+.cx{fill:var(--st-surface);stroke:var(--st-border);stroke-width:1.5}.ca{fill:var(--st-accent-soft);stroke:var(--st-accent);stroke-width:1.5}
+.tt{font:500 14px var(--st-font-serif);fill:var(--st-ink)}.ts{font:11px var(--st-font-mono);fill:var(--st-ink-muted)}
+.ln{stroke:var(--st-ink-muted);stroke-width:1.5;fill:none}
+</style></head><body><main class="st-doc">
+<fieldset class="tema" aria-label="Tema"><label><input type="radio" name="t" checked> Sistema</label><label><input type="radio" name="t" id="t-claro"> Claro</label><label><input type="radio" name="t" id="t-escuro"> Escuro</label></fieldset>
+<p class="st-eyebrow">SPEC · APP NOVO</p><h1 class="st-title">Lilica - cuidado com <em class="st-accent">idoso</em></h1>
+<div class="st-tldr"><div class="st-tldr-label">Resumo</div><p>Três cuidadoras registram o cuidado num só lugar, com autor e hora. A dose dada baixa o estoque, e o app avisa antes de o remédio acabar. O responsável acompanha de longe, pela web ou pelo APK.</p></div>
+<h2><span class="st-section-num">01</span> Problema</h2><p>Uma pessoa idosa tem três cuidadoras. O familiar responsável mora longe e depende do relato delas. Três falhas se repetem:</p><ul><li>O relato diverge. Uma cuidadora diz que a pessoa não comeu, e outra diz que comeu tudo.</li><li>O remédio acaba sem aviso. A compra ainda depende de uma receita.</li><li>O responsável pergunta todo dia o que foi feito, porque nada fica registrado.</li></ul><p>O <code>referencia-mobile</code> cobre parte disso para pets, mas cada pet tem um só dono. A dose não guarda quem a deu e não baixa o estoque. Por isso este é um projeto novo, com peças dos dois apps.</p>
+<h2><span class="st-section-num">02</span> Escopo</h2><div class="rola"><table><thead><tr><th>Entra na v1</th><th>Fica para a v2</th><th>Não entra</th></tr></thead><tbody><tr><td>Linha do tempo com autor e hora</td><td>Registro por voz com IA</td><td>Cobrança e cadastro público</td></tr><tr><td>Remédios, prescrições e doses</td><td>WhatsApp pela Evolution API</td><td>Diagnóstico ou sugestão de dose</td></tr><tr><td>Estoque com previsão de término</td><td>E-mail</td><td>Internação, cirurgia e gastos</td></tr><tr><td>Plantão e passagem de turno</td><td>Foto de receita e de refeição</td><td>Uso completo sem internet</td></tr><tr><td>Push, web e APK</td><td>PDF para o médico</td><td>Publicação em loja</td></tr></tbody></table></div>
+<h2><span class="st-section-num">03</span> Solução</h2><svg class="st-diagram" viewBox="0 0 860 260" role="img" aria-label="App e navegador falam com o container web, que repassa a API, que grava no banco e envia push"><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--st-ink-muted)"/></marker></defs><rect class="cx" x="10" y="30" width="170" height="62" rx="10"/><text class="tt" x="24" y="57">APK Android</text><text class="ts" x="24" y="76">token no SecureStore</text><rect class="cx" x="10" y="160" width="170" height="62" rx="10"/><text class="tt" x="24" y="187">Navegador</text><text class="ts" x="24" y="206">cookie HttpOnly</text><rect class="cx" x="250" y="95" width="150" height="62" rx="10"/><text class="tt" x="264" y="122">lilica-web</text><text class="ts" x="264" y="141">Nginx, estático</text><rect class="ca" x="470" y="95" width="150" height="62" rx="10"/><text class="tt" x="484" y="122">lilica-api</text><text class="ts" x="484" y="141">Go, agendador</text><rect class="cx" x="690" y="160" width="160" height="62" rx="10"/><text class="tt" x="704" y="187">lilica-db</text><text class="ts" x="704" y="206">PostgreSQL 17</text><rect class="cx" x="690" y="30" width="160" height="62" rx="10"/><text class="tt" x="704" y="57">FCM</text><text class="ts" x="704" y="76">push genérico</text><path class="ln" d="M180 61 L215 61 L215 116 L250 116" marker-end="url(#a)"/><path class="ln" d="M180 191 L215 191 L215 136 L250 136" marker-end="url(#a)"/><path class="ln" d="M400 126 L470 126" marker-end="url(#a)"/><path class="ln" d="M620 116 L655 116 L655 61 L690 61" marker-end="url(#a)"/><path class="ln" d="M620 136 L655 136 L655 191 L690 191" marker-end="url(#a)"/></svg><h3>Uma fonte só para o relato</h3><p>Todo cuidado vira um registro com autor, hora do fato e hora da gravação. O toque resolve o comum, e todo tipo aceita texto livre. A lista de tipos é fechada:</p><div class="rola"><table><thead><tr><th>Tipo</th><th>O que guarda</th></tr></thead><tbody><tr><td>Dose</td><td>dada, recusada ou não dada, com motivo</td></tr><tr><td>Refeição</td><td>café, lanche da manhã, almoço, lanche da tarde, jantar ou ceia. Comeu tudo, metade, pouco ou nada</td></tr><tr><td>Diário</td><td>como ela passou: bem, normal ou mal. Texto livre sobre o dia</td></tr><tr><td>Líquido</td><td>quantidade em ml</td></tr><tr><td>Sinal vital</td><td>pressão, glicemia, temperatura, saturação ou peso</td></tr><tr><td>Higiene, evacuação e sono</td><td>opção e observação</td></tr><tr><td>Ocorrência</td><td>queda, vômito, dor, febre ou outra. Pode ser importante</td></tr></tbody></table></div><p>Um registro nunca muda. A correção anula o anterior e cria outro, e os dois seguem visíveis.</p><h3>Relatos divergentes</h3><p>Dia e nome da refeição identificam a mesma refeição. Se já existe relato, a tela mostra o anterior antes de gravar o segundo.</p><p>Dois relatos com respostas diferentes ficam os dois válidos, com a marca “relatos divergentes”. A linha do tempo e o resumo mostram ambos, com os autores. A marca sai quando alguém anula um deles. O app nunca escolhe um lado.</p>
+<h3>Dose sem duplicidade</h3><p>A prescrição define os horários. O servidor calcula as doses do dia, sem gravar dose futura. Uma dose aceita um só registro “dada” válido, e o banco garante essa regra.</p><p>Se a segunda cuidadora confirma a mesma dose, ela vê: “Já registrada por Ana às 8h05”, e o app pergunta o que aconteceu. O aviso reduz o risco de dose dupla, mas depende de internet.</p><p>São três respostas. “É a mesma dose” fecha sem gravar. “Foi dada outra dose” grava, baixa o estoque e cria uma ocorrência importante, com aviso ao responsável. “Não sei” grava o relato em conflito, para a equipe conferir. Quem deu a dose pode responder sem ser responsável nem estar de plantão. Se chegou outro relato que a pessoa não viu, a dose dela fica em conflito, porque os dois podem falar da mesma dose.</p><p>Um envio atrasado pode trazer outra confirmação da mesma dose. O servidor guarda esse relato como “dose em conflito”, sem baixar o estoque. A tela destaca o conflito, e o responsável e o plantão recebem push na hora.</p><p>Quem resolve escolhe entre duas respostas. “Foi a mesma dose” anula o segundo relato. “Foi dose a mais” baixa o estoque e cria uma ocorrência importante. O responsável resolve, ou a cuidadora de plantão.</p><p>Recusa não fecha a dose. Se uma cuidadora registra a recusa e outra consegue dar depois, a dose fica dada, com uma baixa e sem conflito. A recusa segue visível no histórico. Uma recusa com hora posterior à dose dada vira conflito.</p><h3>Histórico de alterações</h3><p>As cuidadoras também alteram remédio e prescrição, porque recebem a receita na consulta. Toda alteração pede um motivo e guarda autor, hora, valor antigo e valor novo.</p><p>O responsável recebe push a cada alteração feita por outra pessoa. A ficha do remédio mostra o histórico completo, que ninguém apaga nem altera. O responsável pode voltar à prescrição anterior, e essa volta também entra no histórico.</p><h3>Prescrição alterada no meio do dia</h3><p>A prescrição nova vale a partir do dia seguinte. O dia atual termina na prescrição antiga.</p><p>Para valer hoje, quem altera escolhe “começar agora”. A tela mostra as doses já dadas hoje e pede quais horários ainda faltam. Só os horários marcados viram dose pendente.</p><p>Um envio atrasado da prescrição antiga ainda pode chegar no mesmo dia. O servidor grava a dose e baixa o estoque. As pendentes de hoje daquele remédio passam a “conferir antes de dar”, e o responsável e o plantão recebem push.</p><h3>Remédio só se necessário</h3><p>Esse remédio não tem horário. A prescrição guarda o intervalo mínimo e o máximo por dia, copiados da receita. Dose fora desses limites mostra a última dose, com hora e autor, e pede confirmação. A confirmação avisa o responsável.</p><p>Um envio atrasado não passou por essa pergunta. O servidor grava a dose, baixa o estoque e marca “fora do limite”. O responsável e o plantão recebem push na hora.</p><p>O aviso de compra usa saldo mínimo, em doses, no lugar de dias restantes.</p>
+<h3>Estoque que se paga sozinho</h3><p>A dose dada baixa o estoque na mesma transação. Dose recusada não baixa. O saldo é a última contagem mais os movimentos com hora do fato posterior a ela. Por isso, um envio atrasado não desconta duas vezes. A devolução de uma dose anulada herda a hora do fato daquela dose.</p><p>O estoque usa a unidade da dose: comprimido, gota, ml ou UI. O cadastro guarda quantas unidades cada embalagem rende. Um frasco de 20 ml, com 20 gotas por ml, rende 400 gotas. Com 10 gotas duas vezes ao dia, ele dura 20 dias. Quem cadastra copia da bula o valor de gotas por ml.</p><p>Na contagem de frasco aberto, a cuidadora escolhe: cheio, três quartos, metade, um quarto ou vazio. A unidade trava depois do primeiro movimento.</p><p>O app calcula os dias restantes pelas prescrições ativas. O aviso sai com 20 dias quando o remédio exige receita, e com 10 dias nos demais. Os dois prazos são configuráveis por remédio.</p><p>A contagem semanal corrige a diferença entre o app e a caixa. O ajuste fica registrado com autor.</p>
+<p>A ficha mostra a movimentação do estoque: entrada, dose, devolução e contagem, com autor, hora e o saldo depois de cada uma. Quando há dose em conflito, a ficha avisa ao lado do saldo e diz quanto ele seria se fosse dose a mais.</p><h3>Gotas e injetáveis</h3><p>A prescrição aceita dose fixa ou dose variável. Na dose variável, como insulina conforme a glicemia, a ficha mostra a orientação do médico como texto. A cuidadora informa a quantidade aplicada, e o app nunca calcula nem sugere a dose.</p><p>A dose variável exige uma quantidade de referência por dia, usada só na previsão de estoque. A baixa usa a quantidade aplicada. A tela oferece o registro da glicemia junto com a dose.</p><p>O injetável guarda o local da aplicação, e a tela mostra o último local usado. O remédio também aceita validade depois de aberto, em dias, copiada da bula. A cuidadora registra a abertura, e o app avisa três dias antes do vencimento.</p><h3>Reposição com responsável</h3><p>O servidor compara os dias restantes com o prazo depois de cada movimento ou alteração, e também uma vez por dia. Abaixo do prazo, sem reposição em curso, ele abre uma.</p><p>Aberta e receita solicitada contam como em curso. A compra dá entrada no estoque e encerra a reposição. Se a compra foi pequena e o saldo segue abaixo do prazo, outra reposição abre. Quem assume aparece para todos.</p>
+<h3>Plantão</h3><p>A cuidadora toca em “Assumir plantão”. O plantão anterior termina, e a tela mostra o resumo do turno que passou. O lembrete vai para quem está de plantão. Sem plantão aberto, ele vai para todas.</p><p>Dose com 15 minutos de atraso avisa todas, mesmo com plantão aberto. O plantão termina sozinho depois de 24 horas.</p>
+<h3>Avisos ao responsável</h3><ul><li>Dose sem registro 30 minutos depois do horário.</li><li>Reposição aberta ou parada há três dias.</li><li>Ocorrência marcada como importante, como queda ou vômito.</li><li>Remédio ou prescrição alterados por uma cuidadora.</li><li>Frasco aberto perto do vencimento.</li><li>Resumo do dia às 20h, montado por regra fixa, sem IA.</li></ul><div class="st-callout st-callout--amber"><div class="st-callout-label">Limite honesto</div><p>O app mostra quem registrou e quando. Ele não prova que o fato aconteceu. Ele também não substitui uma chamada de emergência.</p></div>
+<h2><span class="st-section-num">04</span> Componentes</h2><h3>Stack</h3><div class="rola"><table><thead><tr><th>Peça</th><th>Escolha</th><th>Por quê</th></tr></thead><tbody><tr><td>Backend</td><td>Go, <code>pgx</code>, <code>sqlc</code></td><td>Um binário pequeno. O <code>referencia-estoque</code> já usa <code>sqlc</code> e <code>pgx</code></td></tr><tr><td>Banco</td><td>PostgreSQL 17</td><td>Mesma versão do <code>referencia-mobile</code></td></tr><tr><td>Web e APK</td><td>Expo, React Native Web, TypeScript</td><td>Um código para os dois. O <code>referencia-mobile</code> já gera APK assim</td></tr><tr><td>Push</td><td>Firebase Cloud Messaging</td><td>Atende Android e navegador com um só envio</td></tr><tr><td>Agendador</td><td>Rotina dentro da API</td><td>Uma família não justifica fila separada</td></tr></tbody></table></div><h3>Tabelas</h3><div class="rola"><table><thead><tr><th>Tabela</th><th>Guarda</th><th>Regra no banco</th></tr></thead><tbody><tr><td><code>usuarios</code></td><td>nome, telefone, hash da senha</td><td>telefone único</td></tr><tr><td><code>sessoes</code></td><td>hash do token, validade, aparelho</td><td>revogável</td></tr><tr><td><code>pacientes</code></td><td>nome, nascimento, alergias, fuso, hora do resumo</td><td></td></tr><tr><td><code>membros</code></td><td>usuário, paciente, papel, situação</td><td>um vínculo por par</td></tr><tr><td><code>convites</code></td><td>hash do código, tipo, papel, usuário de destino, validade</td><td>uso único, 48 horas. Redefinição exige usuário de destino</td></tr><tr><td><code>remedios</code></td><td>nome, unidade, via, rendimento da embalagem, validade depois de aberto, exige receita, prazo de aviso, saldo mínimo</td><td>pertence a um paciente</td></tr><tr><td><code>prescricoes</code></td><td>quantidade, horários, dias, início, fim, intervalo mínimo, máximo por dia, dose variável, orientação, referência por dia, autor</td><td>alterar encerra a atual e cria outra</td></tr><tr><td><code>registros</code></td><td>tipo, autor, hora do fato, dados, anulação</td><td>uma dose “dada” válida por prescrição e horário. Recusa e dose em conflito ficam fora da regra</td></tr><tr><td><code>movimentos_estoque</code></td><td>remédio, quantidade, motivo, registro, hora do fato</td><td>só inserção</td></tr><tr><td><code>embalagens_abertas</code></td><td>remédio, abertura, vencimento, autor</td><td>uma em uso por remédio</td></tr><tr><td><code>alteracoes</code></td><td>autor, hora, motivo, item, valor antigo, valor novo</td><td>só inserção</td></tr><tr><td><code>reposicoes</code></td><td>remédio, situação, responsável</td><td>uma em curso por remédio</td></tr><tr><td><code>plantoes</code></td><td>cuidadora, início, fim</td><td>um aberto por paciente</td></tr><tr><td><code>dispositivos</code></td><td>token de push, usuário</td><td>token único</td></tr><tr><td><code>notificacoes</code></td><td>destinatário, canal, chave, tentativas</td><td>chave única evita aviso repetido</td></tr></tbody></table></div><h3>Acesso</h3><div class="rola"><table><thead><tr><th>Ação</th><th>Responsável</th><th>Cuidadora</th></tr></thead><tbody><tr><td>Ver a linha do tempo e o estoque</td><td>sim</td><td>sim</td></tr><tr><td>Registrar cuidado e dose</td><td>sim</td><td>sim</td></tr><tr><td>Dar entrada e contar estoque</td><td>sim</td><td>sim</td></tr><tr><td>Anular registro</td><td>qualquer um</td><td>só o próprio</td></tr><tr><td>Resolver dose em conflito</td><td>sim</td><td>só de plantão</td></tr><tr><td>Alterar remédio e prescrição</td><td>sim</td><td>sim, com motivo e aviso ao responsável</td></tr><tr><td>Ver o histórico de alterações</td><td>sim</td><td>sim</td></tr><tr><td>Convidar, remover e reativar pessoa</td><td>sim</td><td>não</td></tr></tbody></table></div><p>O login usa telefone e senha. O responsável gera um link de convite e envia como preferir. A primeira conta nasce por um comando no servidor. </p><p>Se uma cuidadora esquece a senha, o responsável gera um link de redefinição. Esse link pertence àquela pessoa e só troca a senha dela. O convite de entrada só cria conta nova, e recusa telefone já cadastrado. Para trazer de volta uma cuidadora removida, o responsável reativa o vínculo na tela Equipe. A senha do responsável se redefine por um comando no servidor.</p>
+<h3>O que vem dos outros apps</h3><div class="rola"><table><thead><tr><th>Origem</th><th>Peça</th><th>Uso</th></tr></thead><tbody><tr><td><code>referencia-estoque</code></td><td><code>medicamentos_cmed.json</code>, 28.033 itens</td><td>Busca de nome no cadastro do remédio</td></tr><tr><td><code>referencia-estoque</code></td><td>Layout do backend e workflow de deploy</td><td>Base do serviço</td></tr><tr><td><code>referencia-mobile</code></td><td><code>build-android.yml</code></td><td>Geração do APK</td></tr><tr><td><code>referencia-mobile</code></td><td><code>NotificationProvider.tsx</code></td><td>Base do push no app</td></tr><tr><td><code>referencia-mensagens</code></td><td><code>EvolutionWhatsAppService.cs</code></td><td>Referência do canal WhatsApp na v2</td></tr></tbody></table></div>
+<h2><span class="st-section-num">05</span> Riscos</h2><div class="rola"><table><thead><tr><th>Risco</th><th>Resposta</th></tr></thead><tbody><tr><td>Cuidadora não adota o app</td><td>Registro comum em até três toques. Teste com uma cuidadora antes das outras</td></tr><tr><td>Internet falha na hora do registro</td><td>O app guarda o envio pendente e repete com o mesmo id, sem duplicar. A tela mostra “não enviado”</td></tr><tr><td>Push não chega</td><td>A tela Hoje mostra dose atrasada mesmo sem push</td></tr><tr><td>iPhone não instala APK</td><td>A web funciona na tela inicial. O push no iPhone exige essa instalação e iOS 16.4 ou superior</td></tr><tr><td>Cuidadora altera a prescrição por engano</td><td>Motivo obrigatório, push ao responsável, histórico com valor antigo e novo, e volta à versão anterior</td></tr><tr><td>Dado de saúde vaza</td><td>Acesso conferido por paciente em toda rota. Push sem nome de remédio nem da pessoa. Log sem conteúdo de registro</td></tr><tr><td>Dado de saúde fora do Brasil</td><td>O servidor fica na Alemanha. A família aceita um termo no primeiro acesso, e o responsável exporta ou apaga os dados</td></tr><tr><td>Servidor perde o disco</td><td>Backup diário cifrado, com cópia fora do servidor e restauração testada</td></tr><tr><td>Servidor compartilhado tem pouca memória</td><td>Limite de memória por container. Medir o uso atual antes do deploy</td></tr><tr><td>Evolution API por QR code, na v2</td><td>Usa conexão não oficial, e o WhatsApp pode bloquear o número. Usar um número separado</td></tr></tbody></table></div>
+<h2><span class="st-section-num">06</span> Decisões</h2><div class="rola"><table><thead><tr><th>Decisão</th><th>Alternativa recusada</th><th>Motivo</th></tr></thead><tbody><tr><td>Projeto novo</td><td>Clonar o <code>referencia-mobile</code></td><td>O dono único aparece em todas as entidades, e sobra muito código de pet</td></tr><tr><td>Go no backend</td><td>.NET, como no <code>referencia-mobile</code></td><td>Pedido de backend simples, e o servidor é compartilhado</td></tr><tr><td>Expo</td><td>React com Capacitor</td><td>Reaproveita push e workflow de APK que já existem</td></tr><tr><td>Dose calculada na leitura</td><td>Gravar doses futuras por rotina</td><td>Prescrição alterada não deixa dose velha para limpar</td></tr><tr><td>Registro imutável</td><td>Alterar o registro</td><td>O relato divergente é o problema. Apagar o histórico o traria de volta</td></tr><tr><td>Sessão no banco</td><td>JWT</td><td>Remover uma cuidadora corta o acesso na hora</td></tr><tr><td>Telefone e senha</td><td>E-mail ou conta Google</td><td>Não depende de provedor de e-mail na v1</td></tr><tr><td>Conflito de dose sobe para uma pessoa</td><td>Descartar o segundo relato</td><td>Descartar esconderia uma dose dupla real</td></tr><tr><td>Prescrição nova vale no dia seguinte</td><td>Valer na hora</td><td>Valer na hora recria dose já dada</td></tr><tr><td>Aceitar vários pacientes no schema</td><td>Um paciente fixo</td><td>Custa uma coluna agora e uma migração cara depois</td></tr></tbody></table></div><p>O humano escolheu o nome “Lilica - cuidado com idoso”. O identificador técnico é <code>lilica</code>.</p>
+<h2><span class="st-section-num">07</span> Contrato de tela</h2><div class="rola"><table><thead><tr><th>Tela</th><th>Papel e tarefa</th><th>Ação principal</th><th>Sem rolar</th><th>Estados</th></tr></thead><tbody><tr><td>Entrar</td><td>todos: acessar</td><td>Entrar</td><td>telefone e senha</td><td>erro, convite vencido</td></tr><tr><td>Hoje</td><td>cuidadora: registrar o turno</td><td>Registrar</td><td>plantão, próxima dose, doses atrasadas</td><td>sem dose, atraso, conflito, não enviado</td></tr><tr><td>Registrar</td><td>cuidadora: anotar um cuidado</td><td>Salvar</td><td>tipos de cuidado</td><td>registro parecido já existe</td></tr><tr><td>Linha do tempo</td><td>responsável: saber como foi o dia</td><td>Filtrar por dia</td><td>resumo do dia e últimos registros</td><td>vazio, registro anulado, relatos divergentes, muitos itens</td></tr><tr><td>Remédios</td><td>todos: ver o que vai acabar</td><td>Dar entrada</td><td>menor prazo primeiro, com dias restantes</td><td>sem remédio, sem estoque</td></tr><tr><td>Cadastro do remédio</td><td>todos: cadastrar e corrigir</td><td>Salvar remédio</td><td>nome</td><td>catálogo sem resultado, em gotas, sem resposta do servidor</td></tr><tr><td>Ficha do remédio</td><td>todos: manter a prescrição</td><td>Alterar prescrição</td><td>saldo, dias restantes, horários</td><td>só se necessário, começar agora, dose variável, histórico</td></tr><tr><td>Reposição</td><td>todos: comprar a tempo</td><td>Assumir</td><td>situação e responsável</td><td>nenhuma aberta</td></tr><tr><td>Equipe</td><td>responsável: controlar acesso</td><td>Convidar</td><td>pessoas e papéis</td><td>convite pendente</td></tr></tbody></table></div><p>No celular, a navegação fica embaixo. No computador, ela fica na lateral, e a linha do tempo divide a tela com o resumo. Alvo de toque tem 48 px no mínimo. Texto base tem 18 px. O tema acompanha o do sistema.</p>
+<h2><span class="st-section-num">08</span> Fontes</h2><p>nenhuma. O humano confirmou que não existe documentação fora do código.</p>
+<h2><span class="st-section-num">09</span> Critérios de aceite</h2><div class="rola"><table><thead><tr><th>Id</th><th>Critério</th></tr></thead><tbody><tr><td>RF-01</td><td>Três cuidadoras e o responsável acessam o mesmo paciente, cada um com seu login.</td></tr><tr><td>RF-02</td><td>Usuário sem vínculo ativo recebe 404 em toda rota daquele paciente.</td></tr><tr><td>RF-03</td><td>Todo registro mostra autor, hora do fato e hora da gravação.</td></tr><tr><td>RF-04</td><td>Anular um registro mantém o original visível e exige motivo.</td></tr><tr><td>RF-05</td><td>Duas confirmações da mesma dose, com ids diferentes, geram um registro válido, uma baixa e um conflito visível, com push. A exceção é a dose a mais afirmada por quem a deu (RF-20).</td></tr><tr><td>RF-06</td><td>Dose dada baixa o estoque. Dose recusada não baixa. Dose anulada devolve a quantidade, com a hora do fato original.</td></tr><tr><td>RF-07</td><td>O mesmo envio repetido com o mesmo id não duplica registro.</td></tr><tr><td>RF-08</td><td>A tela mostra dias restantes calculados pelas prescrições ativas.</td></tr><tr><td>RF-09</td><td>Remédio abaixo do prazo e sem reposição em curso ganha uma só, com um aviso por pessoa. Vale para cadastro já baixo e compra insuficiente.</td></tr><tr><td>RF-10</td><td>Dose sem registro 30 minutos depois do horário avisa o responsável uma vez.</td></tr><tr><td>RF-11</td><td>O lembrete de dose vai para quem está de plantão, ou para todas sem plantão aberto.</td></tr><tr><td>RF-12</td><td>O texto do push não traz nome de remédio nem da pessoa cuidada.</td></tr><tr><td>RF-13</td><td>Remover uma cuidadora encerra as sessões dela e preserva os registros.</td></tr><tr><td>RF-14</td><td>O responsável exporta e apaga os dados do paciente.</td></tr><tr><td>RF-15</td><td>Um comando do Compose sobe web, API e banco, e as migrações executam sozinhas.</td></tr><tr><td>RF-16</td><td>O workflow gera um APK assinado que acessa a API de produção.</td></tr><tr><td>RF-17</td><td>O backup restaurado num banco vazio traz os mesmos totais por tabela.</td></tr><tr><td>RF-18</td><td>A web funciona em 360 px de largura, sem rolagem horizontal.</td></tr><tr><td>RF-19</td><td>Dose dada às 8h não volta como pendente quando o responsável altera a quantidade ou o horário às 8h30.</td></tr><tr><td>RF-20</td><td>Resolver o conflito como dose a mais baixa o estoque e cria ocorrência importante. Resolver como a mesma dose não baixa. Quem viu todas as doses dadas e afirma que deu outra tem o mesmo efeito na hora, sem conflito aberto.</td></tr><tr><td>RF-21</td><td>Remédio só se necessário abre reposição quando o saldo chega ao mínimo.</td></tr><tr><td>RF-22</td><td>Dose só se necessário fora do intervalo ou do máximo exige confirmação e avisa o responsável.</td></tr><tr><td>RF-23</td><td>A cuidadora registra refeição e diário, e os dois aparecem na linha do tempo e no resumo.</td></tr><tr><td>RF-24</td><td>Dois relatos opostos do mesmo almoço aparecem com autores e marca de divergência, na linha do tempo e no resumo.</td></tr><tr><td>RF-25</td><td>Frasco de 400 gotas, com 20 gotas por dia, mostra 20 dias restantes.</td></tr><tr><td>RF-26</td><td>Convite usado com telefone de outra conta é recusado, e a senha daquela conta fica igual.</td></tr><tr><td>RF-27</td><td>Dose com hora anterior à última contagem não altera o saldo.</td></tr><tr><td>RF-28</td><td>Dose com 15 minutos de atraso avisa todas as cuidadoras.</td></tr><tr><td>RF-29</td><td>O push chega num Android com o APK e num Chrome com a web instalada. O teste no iPhone entra se alguém da família usar um.</td></tr><tr><td>RF-30</td><td>Recusa de uma cuidadora seguida de dose dada por outra resulta em dose dada, uma baixa e nenhum conflito.</td></tr><tr><td>RF-31</td><td>Dose só se necessário que chega atrasada e fora do limite é gravada, marcada e avisada por push.</td></tr><tr><td>RF-32</td><td>Dose atrasada da prescrição antiga, depois de “começar agora”, marca as pendentes do dia como “conferir antes de dar” e envia push.</td></tr><tr><td>RF-33</td><td>Cuidadora reativada volta a acessar com a mesma conta.</td></tr><tr><td>RF-34</td><td>Prescrição alterada por uma cuidadora exige motivo, grava valor antigo e novo com autor e hora, e envia push ao responsável.</td></tr><tr><td>RF-35</td><td>O histórico de alterações não aceita alteração nem remoção, exceto quando o responsável apaga os dados do paciente.</td></tr><tr><td>RF-36</td><td>Dose variável exige a quantidade aplicada, baixa essa quantidade e não mostra sugestão de dose.</td></tr><tr><td>RF-37</td><td>Dose injetável guarda o local, e o próximo registro mostra o último local usado.</td></tr><tr><td>RF-38</td><td>Frasco aberto com validade em dias gera aviso três dias antes do vencimento.</td></tr></tbody></table></div></main><footer class="st-footer"><span class="st-mono">2026-12-22</span></footer></body></html>

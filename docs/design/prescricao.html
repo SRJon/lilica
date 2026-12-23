@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lilica, alterar prescrição</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="app"><main></main></div>
+<script src="base.js"></script>
+<script>
+const CASOS=['Dose fixa','Começar agora','Dose variável','Só se necessário'];
+const NOMES={'Dose fixa':['Losartana 50 mg','1 comprimido, às 8h e às 20h'],'Dose variável':['Insulina NPH','dose variável, às 8h'],'Só se necessário':['Dipirona gotas','30 gotas, só se necessário']};
+const DADAS={'Dose fixa':['8h, dada por Ana às 8h05'],'Dose variável':['8h, 18 UI, por Ana às 8h05'],'Só se necessário':[]};
+let tipo,base,horas,quando;
+const numero=(k,r,v,u,ajuda='')=>`<div class="campo"><label class="rotulo" for="l-${k}">${r}</label><input class="entrada" id="l-${k}" data-campo="${k}" inputmode="decimal" autocomplete="off" value="${v}">${ajuda?`<p class="apoio">${ajuda}</p>`:''}<p class="erro" role="alert" hidden>Preencha com a receita.</p></div>`;
+const area=(k,r,v,ajuda)=>`<div class="campo"><label class="rotulo" for="x-${k}">${r}</label><textarea class="entrada" id="x-${k}" data-campo="${k}" rows="3">${v}</textarea><p class="apoio">${ajuda}</p><p class="erro" role="alert" hidden>${k==='motivo'?'Escreva o motivo.':'Copie a orientação da receita.'}</p></div>`;
+const horarios=()=>`<div class="campo"><p class="rotulo">Horários</p><div class="horarios" id="horas"></div><p class="erro" role="alert" id="sem-hora" hidden>Adicione um horário.</p></div>`;
+const dias=()=>`<div class="campo"><p class="rotulo" id="r-dias">Dias</p><div class="dias" role="group" aria-labelledby="r-dias">${[['D','domingo'],['S','segunda'],['T','terça'],['Q','quarta'],['Q','quinta'],['S','sexta'],['S','sábado']].map(([l,n])=>`<button type="button" role="checkbox" aria-checked="true" aria-label="${n}">${l}</button>`).join('')}</div></div>`;
+const PARTE={
+'Fixa':()=>numero('qtd','Quantidade por dose',base==='Dose fixa'?'1':'')+horarios()+dias(),
+'Variável':()=>area('ori','Orientação do médico',base==='Dose variável'?'Medir a glicemia antes. Aplicar conforme a tabela da receita de 10 de dezembro.':'','Copie da receita. O app mostra este texto e não calcula a dose.')+numero('ref','Quantidade de referência por dia',base==='Dose variável'?'20':'','','Serve só para prever o estoque.')+horarios()+dias(),
+'Se necessário':()=>numero('qtd','Quantidade por dose',base==='Só se necessário'?'30':'')+numero('int','Intervalo mínimo, em horas',base==='Só se necessário'?'6':'')+numero('max','Máximo de doses por dia',base==='Só se necessário'?'4':'','','Copie os dois limites da receita.')};
+function pintaHoras(){const h=$('#horas');if(!h)return;h.innerHTML=horas.map((x,i)=>`<span class="horario num">${x}<button type="button" aria-label="Tirar ${x}" data-tira="${i}">${ic('x')}</button></span>`).join('')+`<button type="button" class="botao" id="mais">${ic('plus')}Horário</button>`;
+  $$('[data-tira]').forEach(b=>b.onclick=()=>{horas.splice(+b.dataset.tira,1);pintaHoras();pintaVigencia();$('#mais').focus()});
+  $('#mais').onclick=()=>{const f=folha('Adicionar horário',`<form class="pilha">${F.hora('12h')}<button class="botao principal">Adicionar</button></form>`);f.querySelector('form').onsubmit=e=>{e.preventDefault();const v=le(f,'hora');if(!horas.includes(v))horas.push(v);horas.sort((a,b)=>min(a)-min(b));$('#sem-hora').hidden=true;f.close();pintaHoras();pintaVigencia()}}}
+function pintaVigencia(){const v=$('#vigencia');if(!v)return;const dadas=DADAS[base];
+  v.innerHTML=quando!=='Começar agora'?'':`<div class="pilha"><div><p class="rotulo">Já dadas hoje</p>${dadas.length?dadas.map(d=>`<p>${d}</p>`).join(''):'<p>Nenhuma</p>'}</div>${tipo==='Se necessário'?'':`<div role="group" aria-labelledby="faltam"><p class="rotulo" id="faltam">Quais horários ainda faltam hoje?</p>${horas.map(h=>F.caixa('h'+h,h)).join('')}<p class="apoio">Só os marcados viram dose pendente hoje.</p></div>`}</div>`;
+  $$('.caixa',v).forEach(c=>c.onclick=()=>c.setAttribute('aria-checked',c.getAttribute('aria-checked')!=='true'))}
+pagina({casos:CASOS,pinta(c){navegacao('remedios');base=c==='Começar agora'?'Dose fixa':c;tipo={'Dose fixa':'Fixa','Dose variável':'Variável','Só se necessário':'Se necessário'}[base];horas=base==='Dose fixa'?['8h','20h']:base==='Dose variável'?['8h']:[];quando=c==='Começar agora'?c:'Amanhã';
+  const [n,at]=NOMES[base];
+  $('main').innerHTML=`<section class="tela formulario"><a class="volta" href="remedio.html#${base}">${ic('caret-left')}${n}</a><header class="topo"><h1>Alterar prescrição</h1></header><p style="margin-bottom:var(--e6)">Hoje vale: <b>${at}</b></p>
+  <form class="pilha" novalidate>${F.radio('tipo','Tipo de dose',['Fixa','Variável','Se necessário'],tipo)}<div class="pilha" id="parte"></div>${F.radio('ate','Até quando',['Uso contínuo','Até uma data'],'Uso contínuo')}<div id="fim" hidden><button type="button" class="data cheia" id="data-fim">${ic('calendar-blank')}<span>Escolher a data</span></button></div>
+  ${F.escolha('quando','Quando começa',[['Amanhã','Hoje termina na prescrição atual.'],['Começar agora','Você marca quais doses ainda faltam hoje.']])}<div id="vigencia"></div>
+  ${area('motivo','Motivo da alteração','','O responsável recebe um aviso, e o motivo fica no histórico.')}
+  <div class="acao"><button class="botao principal">Revisar alteração</button></div></form></section>`;
+  const f=$('main form'),q=f.querySelector('[data-campo=quando]');q.dataset.valor=quando;$$('[role=radio]',q).forEach(r=>{const s=r.dataset.v===quando;r.setAttribute('aria-checked',s);r.tabIndex=s?0:-1});
+  const parte=()=>{$('#parte').innerHTML=PARTE[tipo]();pintaHoras();pintaVigencia();$$('.dias button').forEach(b=>b.onclick=()=>b.setAttribute('aria-checked',b.getAttribute('aria-checked')!=='true'))};parte();
+  f.addEventListener('mudou',e=>{const k=e.target.dataset.campo;if(k==='tipo'){tipo=e.detail;parte()}if(k==='quando'){quando=e.detail;pintaVigencia()}if(k==='ate')$('#fim').hidden=e.detail==='Uso contínuo'});
+  $('#data-fim').onclick=()=>calendario(31,v=>$('#data-fim span').textContent=`Até ${v} de dezembro`,23,31);
+  f.onsubmit=e=>{e.preventDefault();
+    for(const k of['qtd','ori','ref','int','max'])if(f.querySelector(`[data-campo=${k}]`)&&!exige(f,k))return;
+    if(tipo!=='Se necessário'&&!horas.length){$('#sem-hora').hidden=false;$('#mais').focus();return}
+    if(!exige(f,'motivo'))return;
+    const qt=le(f,'qtd'),un=base==='Dose fixa'?(qt==='1'?'comprimido':'comprimidos'):base==='Dose variável'?'UI':'gotas';
+    const novo=tipo==='Se necessário'?`${qt} ${un}, só se necessário, a cada ${le(f,'int')} horas, até ${le(f,'max')} por dia`:`${tipo==='Fixa'?`${qt} ${un}`:'dose variável'}, às ${horas.join(' e às ')}`;
+    const falta=$$('#vigencia .caixa[aria-checked=true]').map(x=>x.dataset.campo.slice(1));
+    const s=folha('Revisar alteração',`<div class="pilha"><dl class="troca"><dt>${n}</dt><dd><span class="leitor">era </span><del>${at}</del></dd><dd><span class="leitor">agora </span><ins>${esc(novo)}</ins></dd></dl><dl class="pares"><dt>Começa</dt><dd>${quando==='Amanhã'?'amanhã, 23 de dezembro':'agora'}</dd>${quando==='Amanhã'||tipo==='Se necessário'?'':`<dt>Faltam hoje</dt><dd>${falta.join(' e ')||'nenhuma dose'}</dd>`}<dt>Motivo</dt><dd>${esc(le(f,'motivo'))}</dd></dl><button class="botao principal" id="salva">Salvar prescrição</button></div>`);
+    s.querySelector('#salva').onclick=()=>{s.close();recado('Prescrição salva. O responsável foi avisado.')}};
+}});
+</script></body></html>

@@ -1,0 +1,233 @@
+# Gera o APK assinado. O passo a passo da chave está em docs/operacao/apk.md.
+name: build-android
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-android
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash # liga o pipefail, que o shell padrão do Actions não liga
+
+jobs:
+  # Job separado: o runner recebe os segredos que o job cita, e aqui nenhum
+  # código de terceiro executa.
+  conferir:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: apk
+    outputs:
+      api_url: ${{ steps.endereco.outputs.api_url }}
+    steps:
+      - name: Conferir a variável e os segredos
+        id: endereco
+        env:
+          LILICA_URL: ${{ vars.LILICA_URL }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+          ANDROID_CHAVE_ALIAS: ${{ secrets.ANDROID_CHAVE_ALIAS }}
+          ANDROID_CHAVE_SENHA: ${{ secrets.ANDROID_CHAVE_SENHA }}
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          falta=0
+          for nome in LILICA_URL ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_SENHA \
+            ANDROID_CHAVE_ALIAS ANDROID_CHAVE_SENHA GOOGLE_SERVICES_JSON; do
+            if [ -z "${!nome}" ]; then
+              echo "::error::falta $nome no ambiente apk. Veja docs/operacao/apk.md"
+              falta=1
+            fi
+          done
+          [ "$falta" -eq 0 ] || exit 1
+          # Só a origem: o app acrescenta /api a cada rota.
+          if ! [[ "$LILICA_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]]; then
+            echo '::error::LILICA_URL precisa ser https://servidor, sem caminho'
+            exit 1
+          fi
+          # O Actions descarta a saída de job que contém o valor de um segredo.
+          if [[ "$LILICA_URL" == *"$ANDROID_CHAVE_ALIAS"* ]]; then
+            echo '::error::o alias da chave aparece na LILICA_URL. Troque o alias'
+            exit 1
+          fi
+          echo "api_url=${LILICA_URL%/}" >> "$GITHUB_OUTPUT"
+
+  # Executa o código das dependências. Não cite aqui nenhum segredo da chave.
+  construir:
+    needs: conferir
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: apk
+    env:
+      EXPO_PUBLIC_API_URL: ${{ needs.conferir.outputs.api_url }}
+    outputs:
+      sha256: ${{ steps.resumo.outputs.sha256 }}
+    steps:
+      - name: Conferir o endereço recebido
+        run: |
+          if [ -z "$EXPO_PUBLIC_API_URL" ]; then
+            echo '::error::o endereço da API não chegou do job conferir'
+            exit 1
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Sem cache: o APK assinado não reaproveita arquivo de outra execução.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          package-manager-cache: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Instalar as dependências
+        working-directory: app
+        run: npm ci
+
+      - name: Gravar o google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$GOOGLE_SERVICES_JSON" | base64 --decode > app/google-services.json
+
+      - name: Gerar o projeto Android
+        working-directory: app
+        run: npx expo prebuild --no-install --platform android
+
+      # O Android só atualiza o app instalado quando o versionCode não diminui.
+      - name: Numerar a versão
+        env:
+          VERSAO: ${{ github.run_number }}
+        run: |
+          gradle=app/android/app/build.gradle
+          sed -i -E "s/^([[:space:]]*versionCode)[[:space:]]+[0-9]+[[:space:]]*$/\1 $VERSAO/" "$gradle"
+          if ! grep -qE "^[[:space:]]*versionCode $VERSAO$" "$gradle"; then
+            echo "::error::versionCode não foi trocado em $gradle"
+            exit 1
+          fi
+
+      - name: Construir o APK
+        working-directory: app/android
+        run: ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=armeabi-v7a,arm64-v8a
+
+      - name: Apagar o google-services.json
+        if: always()
+        run: rm -f app/google-services.json app/android/app/google-services.json
+
+      # Sem o endereço, o APK instala e abre, mas não acessa a API.
+      - name: Conferir o endereço dentro do APK
+        working-directory: app/android/app/build/outputs/apk/release
+        run: |
+          unzip -p app-release.apk assets/index.android.bundle > "$RUNNER_TEMP/pacote.bundle"
+          if ! grep -aqF "$EXPO_PUBLIC_API_URL" "$RUNNER_TEMP/pacote.bundle"; then
+            echo '::error::o endereço da API não está dentro do APK'
+            exit 1
+          fi
+
+      # Vai por saída do job, fora do artefato: o job assinar compara os dois.
+      - name: Calcular o SHA-256 do APK
+        id: resumo
+        working-directory: app/android/app/build/outputs/apk/release
+        run: |
+          sha256="$(sha256sum app-release.apk | cut -d ' ' -f 1)"
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+
+      # overwrite: a execução repetida troca o arquivo em vez de falhar.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: NAO-INSTALAR-assinatura-de-depuracao
+          path: app/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  # Máquina nova, sem checkout, npm nem Gradle: nenhum código das dependências
+  # executa onde a chave está no disco.
+  assinar:
+    needs: construir
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: apk
+    steps:
+      # O keytool e o Java do apksigner vêm daqui. O ANDROID_HOME é da imagem.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: NAO-INSTALAR-assinatura-de-depuracao
+          path: ${{ runner.temp }}/construido
+
+      - name: Conferir o APK recebido
+        env:
+          SHA256: ${{ needs.construir.outputs.sha256 }}
+        run: |
+          recebido="$(sha256sum "$RUNNER_TEMP/construido/app-release.apk" | cut -d ' ' -f 1)"
+          if [ "$recebido" != "$SHA256" ]; then
+            echo '::error::o APK recebido não é o que o job construir gerou'
+            exit 1
+          fi
+
+      # Substitui a assinatura de depuração, que o Gradle põe.
+      - name: Assinar o APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
+          ANDROID_CHAVE_ALIAS: ${{ secrets.ANDROID_CHAVE_ALIAS }}
+          ANDROID_CHAVE_SENHA: ${{ secrets.ANDROID_CHAVE_SENHA }}
+        run: |
+          umask 077
+          chave="$RUNNER_TEMP/lilica.keystore"
+          ferramentas="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 |
+            grep -E '/[0-9.]+$' | sort -V | tail -n 1)"
+          echo "APKSIGNER=$ferramentas/apksigner" >> "$GITHUB_ENV"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$chave"
+          "$ferramentas/apksigner" sign \
+            --ks "$chave" \
+            --ks-key-alias "$ANDROID_CHAVE_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_SENHA \
+            --key-pass env:ANDROID_CHAVE_SENHA \
+            --in "$RUNNER_TEMP/construido/app-release.apk" \
+            --out "$RUNNER_TEMP/lilica.apk"
+          # Fica para a verificação, que executa com a chave já apagada.
+          certificado="$(keytool -J-Duser.language=en -list -v -keystore "$chave" \
+            -alias "$ANDROID_CHAVE_ALIAS" -storepass:env ANDROID_KEYSTORE_SENHA |
+            sed -n 's/^[[:space:]]*SHA256: //p' | head -n 1 | tr -d ':' | tr 'A-F' 'a-f')"
+          echo "CERTIFICADO_ESPERADO=$certificado" >> "$GITHUB_ENV"
+
+      - name: Apagar a chave
+        if: always()
+        run: rm -f "$RUNNER_TEMP/lilica.keystore"
+
+      - name: Verificar a assinatura
+        run: |
+          certificados="$("$APKSIGNER" verify --print-certs "$RUNNER_TEMP/lilica.apk")"
+          echo "$certificados"
+          if grep -qi 'CN=Android Debug' <<< "$certificados"; then
+            echo '::error::o APK está assinado com o certificado de depuração'
+            exit 1
+          fi
+          encontrado="$(sed -n 's/^.*certificate SHA-256 digest: //p' <<< "$certificados" | sort -u)"
+          if ! [[ "$encontrado" =~ ^[0-9a-f]{64}$ ]] || [ "$encontrado" != "$CERTIFICADO_ESPERADO" ]; then
+            echo '::error::o certificado do APK não é o da chave gravada nos segredos'
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lilica-${{ github.run_number }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lilica.apk
+          if-no-files-found: error
+          retention-days: 30

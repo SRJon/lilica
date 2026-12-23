@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lilica, reposição e equipe</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="app"><main></main></div>
+<script src="base.js"></script>
+<script>
+let compras;const zera=()=>compras=[{n:'Insulina NPH',d:12,e:0,aviso:'Aberta há 3 dias, sem ninguém'},{n:'Losartana 50 mg',d:6,e:1,q:'Bia'}];zera();
+const ET=['Aberta','Receita solicitada','Comprada'];
+const PESSOAS=[['Marcos','responsável'],['Ana','cuidadora, de plantão desde 7h'],['Bia','cuidadora'],['Célia','cuidadora']];
+pagina({casos:['Reposições','Nenhuma aberta','Equipe','Convite pendente','Equipe vista pela cuidadora'],pinta(c){
+  if(c==='Reposições'||c==='Nenhuma aberta'){navegacao('remedios');
+    $('main').innerHTML=`<section class="tela formulario"><a class="volta" href="prototipo.html#remedios">${ic('caret-left')}Remédios</a><header class="topo"><h1>Reposição</h1></header>${c==='Nenhuma aberta'?'<div class="vazio"><h2>Nenhuma compra em curso</h2><p>O app abre uma quando um remédio chega ao prazo de aviso.</p><a class="botao" href="prototipo.html#remedios">Ver remédios</a></div>':'<ul class="pilha" id="compras"></ul>'}</section>`;
+    const pinta=()=>{const u=$('#compras');if(!u)return;u.innerHTML=compras.map((x,i)=>`<li class="compra"><div class="cabeca"><span class="prazo baixo"><b class="num">${x.d}</b><span class="menor">dias</span></span><div><h2>${x.n}</h2><p>${x.q?`${x.q} assumiu a compra`:`<span class="marcado">${x.aviso}</span>`}</p></div></div><ol class="etapas">${ET.map((t,k)=>`<li class="${k<=x.e?'feita':''}" ${k===x.e?'aria-current="step"':''}>${t}</li>`).join('')}</ol><div class="linha-botoes">${x.q?'':`<button class="botao principal cheia" data-a="${i}">Assumir</button>`}${x.e===0&&x.q?`<button class="botao" data-r="${i}">Receita solicitada</button>`:''}<button class="botao" data-c="${i}">Registrar compra</button></div></li>`).join('');
+      $$('[data-a]').forEach(b=>b.onclick=()=>{compras[b.dataset.a].q='Bia';pinta();recado('Você assumiu a compra')});
+      $$('[data-r]').forEach(b=>b.onclick=()=>{compras[b.dataset.r].e=1;pinta();recado('Receita solicitada')});
+      $$('[data-c]').forEach(b=>b.onclick=()=>{const x=compras[b.dataset.c],f=folha('Registrar compra',`<form class="pilha"><p>${x.n}</p>${F.numero('q','Embalagens',1,1)}<p class="apoio">A compra dá entrada no estoque. Se o saldo seguir abaixo do prazo, o app abre outra reposição.</p><button class="botao principal">Salvar compra</button></form>`);f.querySelector('form').onsubmit=e=>{e.preventDefault();f.close();compras=compras.filter(y=>y!==x);if(compras.length)pinta();else location.hash='Nenhuma aberta';recado('Compra registrada no estoque')}})};
+    if(!compras.length)zera();pinta();return}
+  const cuid=c==='Equipe vista pela cuidadora';navegacao('equipe',cuid?undefined:'Marcos, responsável');
+  $('main').innerHTML=`<section class="tela formulario"><header class="topo"><h1>Equipe</h1></header><div class="pilha"><ul>${PESSOAS.map(([n,p],i)=>cuid||!i?`<li class="pessoa"><span><b>${n}</b><br><span class="apoio">${p}</span></span></li>`:`<li><button class="pessoa" data-p="${n}"><span><b>${n}</b><br><span class="apoio">${p}</span></span>${ic('caret-right')}</button></li>`).join('')}</ul>
+  ${c==='Convite pendente'?'<section class="secao"><h2>Convite pendente</h2><div class="pessoa"><span>Cuidadora<br><span class="apoio">vence em 24 de dezembro, às 13h35</span></span><button class="botao" id="cancela">Cancelar</button></div></section>':''}
+  ${cuid?'<p class="apoio">O responsável convida e remove pessoas.</p>':`<section class="secao"><h2>Sem acesso</h2><div class="pessoa"><span><b>Dora</b><br><span class="apoio">removida em 2 de dezembro</span></span><button class="botao" id="reativa">Reativar</button></div></section>`}</div>${cuid?'':`<div class="acao"><button class="botao principal" id="convida">${ic('user-plus')}Convidar</button></div>`}</section>`;
+  const link=(t,x)=>{const f=folha(t,`<div class="pilha"><p>${x}</p><p class="bloco-link">https://lilica.example/c/EXEMPLO</p><p class="apoio">Vale 48 horas e um só uso.</p><button class="botao principal" id="copia">${ic('copy')}Copiar link</button></div>`);f.querySelector('#copia').onclick=()=>{f.close();recado('Link copiado')}};
+  if($('#convida'))$('#convida').onclick=()=>{const f=folha('Convidar',`<form class="pilha">${F.escolha('papel','Papel',[['Cuidadora','Registra o cuidado, o estoque e a prescrição.'],['Responsável','Faz o mesmo e controla a equipe.']])}<button class="botao principal">Gerar link</button></form>`);f.querySelector('form').onsubmit=e=>{e.preventDefault();if(exige(f,'papel'))link('Link do convite','Envie para a pessoa como preferir.')}};
+  if($('#reativa'))$('#reativa').onclick=()=>recado('Dora voltou à equipe, com a mesma conta');
+  if($('#cancela'))$('#cancela').onclick=()=>{location.hash='Equipe';recado('Convite cancelado')};
+  $$('[data-p]').forEach(b=>b.onclick=()=>{const n=b.dataset.p,f=folha(n,`<div class="pilha"><button class="botao" id="ns">Gerar link de nova senha</button><button class="botao grave" id="rm">Remover da equipe</button></div>`);
+    f.querySelector('#ns').onclick=()=>link('Link de nova senha',`O link só troca a senha de ${n}.`);
+    f.querySelector('#rm').onclick=()=>{const g=folha(`Remover ${n}?`,`<div class="pilha"><p>${n} sai do app na hora, em todos os aparelhos. Os registros continuam na linha do tempo.</p><button class="botao grave" id="ok">Remover ${n}</button></div>`);g.querySelector('#ok').onclick=()=>{g.close();recado(`${n} saiu da equipe`)}}});
+}});
+</script></body></html>

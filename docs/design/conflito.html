@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lilica, dose em conflito</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="app"><main></main></div>
+<script src="base.js"></script>
+<script>
+const relatos=`<div class="relatos"><div><p>Ana</p><b class="num">8h04</b><p>1 comprimido</p><p class="apoio">gravado às 8h04</p></div><div><p>Célia</p><b class="num">8h10</b><p>1 comprimido</p><p class="apoio">gravado às 9h32, chegou atrasado</p></div></div>`;
+pagina({casos:['Quem resolve','Só acompanha','Resolvido','Conferir antes de dar'],pinta(c){navegacao('hoje');
+  const volta=`<a class="volta" href="prototipo.html#hoje">${ic('caret-left')}Hoje</a>`;
+  if(c==='Conferir antes de dar'){
+    $('main').innerHTML=`<section class="tela formulario">${volta}<header class="topo"><div><p class="apoio">Dose das 20h</p><h1>Losartana 50 mg</h1></div></header><div class="pilha"><div class="aviso atencao" role="alert"><h2>${ic('warning')}Conferir antes de dar</h2><p>Uma dose da prescrição antiga chegou depois da troca de hoje.</p></div>
+    <section class="secao"><h2>O que já foi dado hoje</h2><div class="linha-dose"><b class="num">8h05</b><div>2 comprimidos<br><span class="apoio">Célia, gravado às 10h40, prescrição antiga</span></div>${ic('check')}</div></section>
+    <section class="secao"><h2>O que vale agora</h2><dl class="pares"><dt>Dose</dt><dd>1 comprimido</dd><dt>Horários</dt><dd>8h e 20h</dd><dt>Trocada por</dt><dd>Ana, hoje às 9h</dd></dl></section><p>Na dúvida, fale com o responsável ou com o médico antes de dar.</p></div><div class="acao"><button class="botao principal" id="reg">Registrar dose</button></div></section>`;
+    $('#reg').onclick=()=>{const f=folha('Losartana 50 mg, 20h',`<form class="pilha">${F.radio('sit','O que aconteceu',['Dada','Recusada','Não dada'])}<div id="mot" hidden>${F.linha('motivo','Motivo')}</div><div class="campo"><p class="rotulo">Hora</p>${F.hora('20h')}</div><button class="botao principal">Salvar dose</button></form>`);f.querySelector('form').addEventListener('mudou',e=>f.querySelector('#mot').hidden=e.detail==='Dada');f.querySelector('form').onsubmit=e=>{e.preventDefault();if(!exige(f,'sit')||(le(f,'sit')!=='Dada'&&!exige(f,'motivo')))return;f.close();recado('Dose registrada')}};return}
+  const res=c==='Resolvido';
+  $('main').innerHTML=`<section class="tela formulario">${volta}<header class="topo"><div><p class="apoio">Dose das 8h</p><h1>Metformina 850 mg tem dois registros</h1></div></header><div class="pilha">${relatos}
+  ${res?`<div><h2>Foi a mesma dose</h2><p>Bia respondeu às 13h35. O registro de Célia ficou anulado e continua na linha do tempo.</p></div>`:`<p>O estoque baixou 1 comprimido até agora.</p>`}
+  ${c==='Só acompanha'?'<div class="aviso atencao" role="status"><h2>Falta resolver</h2><p>Quem responde é a cuidadora de plantão, Ana, ou o responsável, Marcos.</p></div>':''}
+  ${c==='Quem resolve'?`<form class="pilha" novalidate>${F.escolha('r','O que aconteceu?',[['Foi a mesma dose','O registro de Célia fica anulado. O estoque continua igual.'],['Foi dose a mais','Sai mais 1 comprimido do estoque, e o app cria uma ocorrência importante.']])}<p class="apoio">Se não souber, fale com Ana e Célia antes. Em emergência, ligue 192.</p><div class="acao"><button class="botao principal">Salvar resposta</button></div></form>`:''}</div></section>`;
+  const f=$('main form');if(f)f.onsubmit=e=>{e.preventDefault();if(!exige(f,'r'))return;const m=le(f,'r');if(m==='Foi a mesma dose')location.hash='Resolvido';recado(m==='Foi a mesma dose'?'Registro de Célia anulado':'Dose a mais registrada como ocorrência')};
+}});
+</script></body></html>

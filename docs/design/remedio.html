@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lilica, ficha do remédio</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="app"><main></main></div>
+<script src="base.js"></script>
+<script>
+const troca=l=>`<dl class="troca">${l.map(([r,a,n])=>`<dt>${r}</dt><dd><span class="leitor">era </span><del>${a}</del></dd><dd><span class="leitor">agora </span><ins>${n}</ins></dd>`).join('')}</dl>`;
+const R={
+'Dose fixa':{n:'Losartana 50 mg',d:6,u:'dias',baixo:1,s:'12 comprimidos',fim:'Acaba em 28 de dezembro',comp:'Bia pediu a receita ontem',
+  p:[['Dose','1 comprimido'],['Horários','8h e 20h'],['Dias','todos'],['Desde','19 de dezembro'],['Até','uso contínuo']],c:[['Via','boca'],['Receita','exige'],['Aviso de compra','com 20 dias']],
+  h:[['Ana','18 de dezembro, 15h20',[['Dose','2 comprimidos','1 comprimido']],'O médico reduziu na consulta de hoje.'],['Marcos','2 de dezembro, 9h10',[['Horários','8h','8h e 20h']],'Receita nova.'],['Marcos','1º de dezembro, 19h40',[],'Remédio cadastrado.']]},
+'Dose variável':{n:'Insulina NPH',d:12,u:'dias',baixo:1,s:'240 UI',fim:'Acaba em 3 de janeiro',comp:'Ninguém assumiu a compra',ori:'Medir a glicemia antes. Aplicar conforme a tabela da receita de 10 de dezembro.',
+  p:[['Dose','variável, informada na hora'],['Horários','8h'],['Dias','todos'],['Previsão de estoque','20 UI por dia'],['Desde','11 de dezembro'],['Até','uso contínuo']],c:[['Via','injeção'],['Último local','abdômen, lado esquerdo'],['Receita','exige'],['Aviso de compra','com 20 dias']],
+  fr:['Vence em 25 de dezembro','Aberto por Célia em 27 de novembro. Vale 28 dias depois de aberto.',1],
+  h:[['Célia','10 de dezembro, 17h05',[['Orientação','Aplicar conforme a tabela de outubro.','Medir a glicemia antes. Aplicar conforme a tabela da receita de 10 de dezembro.'],['Previsão de estoque','16 UI por dia','20 UI por dia']],'Tabela nova da consulta.'],['Marcos','1º de dezembro, 19h52',[],'Remédio cadastrado.']]},
+'Só se necessário':{n:'Dipirona gotas',d:9,u:'doses',s:'270 gotas',fim:'Sem data prevista: depende do uso',
+  p:[['Dose','30 gotas'],['Horários','só se necessário'],['Intervalo mínimo','6 horas'],['Máximo por dia','4 doses'],['Última dose','20 de dezembro, 22h10, por Célia']],c:[['Via','boca'],['Receita','não exige'],['Aviso de compra','com 5 doses']],
+  fr:['Nenhum frasco aberto registrado','Registre a abertura para o app avisar antes do vencimento.',0],h:[['Marcos','1º de dezembro, 19h58',[],'Remédio cadastrado.']]},
+};
+R['Sem estoque']={...R['Dose fixa'],d:0,zero:1,s:'Nenhum comprimido',fim:'A próxima dose é hoje, às 20h'};
+R['Visto pelo responsável']={...R['Dose fixa'],resp:1};
+pagina({casos:Object.keys(R),pinta(c){const r=R[c];navegacao('remedios',r.resp?'Marcos, responsável':undefined);
+  const pares=l=>`<dl class="pares">${l.map(([a,b])=>`<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
+  $('main').innerHTML=`<section class="tela"><a class="volta" href="prototipo.html#remedios">${ic('caret-left')}Remédios</a><header class="topo"><h1>${r.n}</h1></header>
+  <div class="duas"><div class="coluna">
+    <div><div class="saldo"><span class="prazo ${r.zero?'zerado':r.baixo?'baixo':''}"><b class="num">${r.d}</b><span>${r.u}</span></span><div><b>${r.s}</b><p>${r.fim}</p>${r.comp?`<p class="apoio">${r.comp}</p>`:''}</div></div>
+    <div class="linha-botoes"><button class="botao" id="contar">Contar estoque</button>${r.comp?'<a class="botao" href="reposicao-equipe.html#Reposições">Ver compra</a>':''}</div></div>
+    ${r.ori?`<section class="secao"><h2>Orientação do médico</h2><p class="receita">${r.ori}</p></section>`:''}
+    <section class="secao"><h2>Prescrição</h2>${pares(r.p)}</section>
+    ${r.fr?`<section class="secao"><h2>Frasco aberto</h2><p>${r.fr[2]?`<span class="marcado">${r.fr[0]}</span>`:`<b>${r.fr[0]}</b>`}</p><p>${r.fr[1]}</p><div class="linha-botoes"><button class="botao" id="abrir">${r.fr[2]?'Abrir outro frasco':'Registrar abertura'}</button></div></section>`:''}
+    <section class="secao"><h2>Cadastro</h2>${pares(r.c)}</section></div>
+  <section class="secao"><h2>Histórico de alterações</h2><ol>${r.h.map((h,i)=>`<li class="alteracao"><b>${h[0]}</b><p class="apoio">${h[1]}</p>${h[2].length?troca(h[2]):''}<p>${h[2].length?'Motivo: ':''}${h[3]}</p>${r.resp&&i===0?'<div class="linha-botoes"><button class="botao" id="voltar">Voltar à prescrição anterior</button></div>':''}</li>`).join('')}</ol></section></div>
+  <div class="acao"><a class="botao principal" href="prescricao.html#${c==='Dose variável'||c==='Só se necessário'?c:'Dose fixa'}">Alterar prescrição</a></div></section>`;
+  $('#contar').onclick=()=>{const gota=r.u==='doses',f=folha('Contar estoque',`<form class="pilha"><p>O app tem ${r.s.toLowerCase()}.</p>${gota?F.radio('n','Quanto resta no frasco',['Cheio','Três quartos','Metade','Um quarto','Vazio']):F.linha('n','Quantidade que há agora','','numeric')}<button class="botao principal">Salvar contagem</button></form>`);f.querySelector('form').onsubmit=e=>{e.preventDefault();if(!exige(f,'n'))return;f.close();recado('Contagem salva')}};
+  if($('#abrir'))$('#abrir').onclick=()=>{const f=folha('Abrir frasco',`<form class="pilha"><p>${r.fr[2]?'O frasco atual deixa de estar em uso.':'O frasco passa a ser o que está em uso.'}</p><div class="campo"><p class="rotulo">Quando foi aberto</p><div class="quando"><button type="button" class="data" data-campo="data" data-valor="22">${ic('calendar-blank')}<span>Hoje</span></button>${F.hora('13h35')}</div></div><button class="botao principal">Salvar abertura</button></form>`);f.querySelector('form').onsubmit=e=>{e.preventDefault();f.close();recado('Abertura registrada')}};
+  if($('#voltar'))$('#voltar').onclick=()=>{const f=folha('Voltar à prescrição anterior',`<form class="pilha">${troca([['Dose','1 comprimido','2 comprimidos']])}${F.linha('m','Motivo')}<p class="apoio">Vale a partir de amanhã. A volta também entra no histórico.</p><button class="botao principal">Voltar à anterior</button></form>`);f.querySelector('form').onsubmit=e=>{e.preventDefault();if(!exige(f,'m'))return;f.close();recado('Prescrição anterior vale a partir de amanhã')}};
+}});
+</script></body></html>

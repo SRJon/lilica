@@ -1,0 +1,6 @@
+**/.env
+**/.env.*
+**/*service-account*.json
+**/*_test.go
+Dockerfile
+.dockerignore

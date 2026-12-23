@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lilica, dose injetável</title>
+<link rel="stylesheet" href="base.css">
+</head>
+<body>
+<div class="app"><main></main></div>
+<script src="base.js"></script>
+<script>
+const LOCAIS=['Abdômen, esquerdo','Abdômen, direito','Coxa, esquerda','Coxa, direita','Braço, esquerdo','Braço, direito'];
+pagina({casos:['Registrar','Primeira aplicação','Já registrada'],pinta(c){navegacao('hoje');
+  const cab=`<a class="volta" href="prototipo.html#hoje">${ic('caret-left')}Hoje</a><header class="topo"><div><p class="apoio">Dose das 8h</p><h1>Insulina NPH</h1></div></header>`;
+  if(c==='Já registrada'){$('main').innerHTML=`<section class="tela formulario">${cab}<div class="aviso atencao" role="status"><h2>Já registrada por Ana às 8h05</h2><p>18 UI, abdômen, lado esquerdo.</p></div><div class="acao"><a class="botao principal" href="prototipo.html#hoje">Voltar para Hoje</a></div></section>`;return}
+  $('main').innerHTML=`<section class="tela formulario">${cab}<form class="pilha" novalidate>
+  <div><p class="rotulo">Orientação do médico</p><p class="receita" style="margin-top:var(--e2)">Medir a glicemia antes. Aplicar conforme a tabela da receita de 10 de dezembro.</p></div>
+  <div class="campo"><label class="rotulo" for="gli">Glicemia, em mg/dl (opcional)</label><input class="entrada" id="gli" data-campo="gli" inputmode="numeric" autocomplete="off"></div>
+  ${F.radio('sit','O que aconteceu',['Dada','Recusada','Não dada'],'Dada')}
+  <div class="pilha" id="dada"><div class="campo"><label class="rotulo" for="qtd">Quantidade aplicada, em UI</label><input class="entrada" id="qtd" data-campo="qtd" inputmode="decimal" autocomplete="off"><p class="apoio">Digite o que está na seringa ou na caneta.</p><p class="erro" role="alert" hidden>Digite a quantidade aplicada.</p></div>
+  <div><p style="margin-bottom:var(--e3)">${c==='Registrar'?'Último local usado: <b>abdômen, lado esquerdo</b><br><span class="apoio">Célia, ontem às 8h04</span>':'Nenhuma aplicação registrada antes desta.'}</p>${F.radio('local','Local da aplicação',LOCAIS)}</div></div>
+  <div id="mot" hidden>${F.linha('motivo','Motivo')}</div>
+  <div class="campo"><p class="rotulo">Hora</p>${F.hora('8h05')}</div>
+  <div class="acao"><button class="botao principal">Salvar dose</button></div></form></section>`;
+  const f=$('main form');f.addEventListener('mudou',e=>{if(e.target.dataset.campo==='sit'){$('#dada').hidden=e.detail!=='Dada';$('#mot').hidden=e.detail==='Dada'}});
+  f.onsubmit=e=>{e.preventDefault();const s=le(f,'sit');if(s==='Dada'?!(exige(f,'qtd')&&exige(f,'local')):!exige(f,'motivo'))return;
+    recado(s==='Dada'?`Insulina, ${le(f,'qtd')} UI, às ${le(f,'hora')}${le(f,'gli')?'. Glicemia salva junto':''}`:`Insulina: dose ${s.toLowerCase()}`)};
+}});
+</script></body></html>

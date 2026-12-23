@@ -1,0 +1,30 @@
+# Banco de desenvolvimento. Execute na raiz do repositório:
+#   cp .env.example .env    (e preencha LILICA_DB_SENHA)
+#   docker compose --env-file .env -f infra/compose.dev.yml up -d --wait
+#
+# O teste automático não usa este banco: veja scripts/testar-backend.sh.
+name: lilica-dev
+
+services:
+  db:
+    image: postgres:17.11-alpine@sha256:3540c0362c809df084ffac0ae69fe794515f9de92692f02178bcdce0ef0302ac
+    restart: "no"
+    environment:
+      POSTGRES_USER: lilica
+      POSTGRES_DB: lilica
+      POSTGRES_PASSWORD: ${LILICA_DB_SENHA:?preencha LILICA_DB_SENHA no .env}
+    ports:
+      - "127.0.0.1:${LILICA_DB_PORTA:-5434}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 256m
+    healthcheck:
+      # -h 127.0.0.1: o servidor temporário do initdb não abre TCP.
+      test: ["CMD", "pg_isready", "-q", "-h", "127.0.0.1", "-U", "lilica", "-d", "lilica"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+      start_period: 20s
+
+volumes:
+  pgdata:

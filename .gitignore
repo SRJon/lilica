@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+node_modules/
+dist/
+.expo/
+*.apk
+*.keystore
+*.jks
+*service-account*.json
+google-services.json
