@@ -4,7 +4,7 @@ O workflow `build-android` gera o APK no GitHub Actions. Ele só executa por aci
 
 | Job | O que faz |
 |---|---|
-| `conferir` | Verifica a variável e os segredos, sem executar código das dependências |
+| `conferir` | Verifica os segredos, sem executar código das dependências |
 | `construir` | Gera o APK com a assinatura de depuração, sem acesso à chave |
 | `assinar` | Assina o APK com a chave da Lilica, numa máquina sem o código das dependências |
 
@@ -14,13 +14,13 @@ O workflow `build-android` gera o APK no GitHub Actions. Ele só executa por aci
 
 **Aviso:** o GitHub não devolve um segredo gravado. O segredo não serve de cópia da chave.
 
-**Cuidado:** o artefato de um repositório público fica disponível para qualquer conta do GitHub. O APK não leva segredo, mas mostra o endereço da API e a configuração pública do Firebase.
+O artefato de um repositório público fica disponível para qualquer conta do GitHub. O APK mostra o endereço do app, então o workflow cifra os dois artefatos com `APK_SENHA`.
 
 Você precisa de:
 
 - `keytool`, que vem com o Java 17;
 - `gh`, com login numa conta que administra o repositório;
-- o `google-services.json` do projeto no Firebase, com o pacote `io.github.srjon.lilica`.
+- o `google-services.json` do projeto no Firebase, com o pacote `io.github.srjon.lilica`. Sem ele, o APK sai sem push.
 
 Execute os comandos na raiz do repositório, no Bash.
 
@@ -41,8 +41,6 @@ keytool -genkeypair -v \
 ```
 
 O `keytool` pergunta a senha. Use uma senha longa, criada pelo gerenciador de senhas. No formato PKCS12, a senha da chave é igual à senha do arquivo.
-
-O alias não pode aparecer na `LILICA_URL`. O GitHub trata o alias como segredo e descarta o endereço que o contém.
 
 O nome em `-dname` fica visível no APK. Não use nome de pessoa.
 
@@ -83,7 +81,9 @@ Não ligue **Required reviewers**. Os três jobs usam o ambiente, então um acio
 | `ANDROID_KEYSTORE_SENHA` | a senha do arquivo |
 | `ANDROID_CHAVE_ALIAS` | `chave-apk` |
 | `ANDROID_CHAVE_SENHA` | a mesma senha do arquivo |
-| `GOOGLE_SERVICES_JSON` | o `google-services.json`, em base64 |
+| `GOOGLE_SERVICES_JSON` | o `google-services.json`, em base64. Opcional |
+| `LILICA_URL` | endereço de produção, com `https://`, sem caminho nem barra no fim |
+| `APK_SENHA` | senha longa e aleatória, que cifra os artefatos |
 
 Os arquivos vão direto para o `gh`, sem passar pela tela:
 
@@ -92,27 +92,19 @@ base64 < ~/lilica-chave/lilica.keystore | gh secret set ANDROID_KEYSTORE_BASE64 
 base64 < ~/Downloads/google-services.json | gh secret set GOOGLE_SERVICES_JSON --env apk
 ```
 
-Para os outros três, o `gh` pergunta o valor e não mostra o que você cola:
+Para os outros, o `gh` pergunta o valor e não mostra o que você cola:
 
 ```bash
 gh secret set ANDROID_KEYSTORE_SENHA --env apk
 gh secret set ANDROID_CHAVE_ALIAS --env apk
 gh secret set ANDROID_CHAVE_SENHA --env apk
+gh secret set LILICA_URL --env apk
+gh secret set APK_SENHA --env apk
 ```
 
 Não use `--body` com senha. O valor fica no histórico do terminal.
 
-## 5. Criar a variável
-
-`LILICA_URL` é o endereço de produção. Ela começa com `https://` e não leva caminho:
-
-```bash
-gh variable set LILICA_URL --body 'https://<servidor>'
-```
-
-O build recebe esse valor em `EXPO_PUBLIC_API_URL`, sem a barra final. O app acrescenta `/api` a cada rota.
-
-## 6. Acionar
+## 5. Acionar
 
 O GitHub só mostra o acionamento manual quando o workflow está na branch padrão.
 
@@ -122,17 +114,24 @@ gh run list --workflow build-android.yml --limit 1
 gh run watch <id>
 ```
 
-O job `conferir` falha com o nome da variável ou do segredo que falta.
+O job `conferir` falha com o nome do segredo que falta.
 
 O passo `Verificar a assinatura` compara o certificado do APK com o da chave gravada. Ele também mostra o certificado. Compare o SHA-256 com a impressão anotada no passo 1.
 
-## 7. Instalar
+## 6. Instalar
 
 **Cuidado:** não instale o artefato `NAO-INSTALAR-assinatura-de-depuracao`. Ele não tem a chave da Lilica, e a versão certa não atualiza esse app.
 
 ```bash
 gh run download <id> --pattern 'lilica-*' --dir ~/lilica-apk
 ```
+
+Decifre o arquivo baixado. O `openssl` pergunta a `APK_SENHA`:
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in <arquivo>.cifrado -out lilica.apk
+```
+
 
 1. Envie o `lilica.apk` ao aparelho.
 2. Abra o arquivo no aparelho.
@@ -153,10 +152,9 @@ Não renomeie o `build-android.yml`. O GitHub recomeça a contagem no 1, e o APK
 
 | Mensagem | O que fazer |
 |---|---|
-| `falta <nome> no ambiente apk` | Grave o segredo do passo 4 ou a variável do passo 5 |
-| `LILICA_URL precisa ser https://servidor` | Tire o caminho do endereço e use `https://` |
-| `o alias da chave aparece na LILICA_URL` | Crie a chave com outro alias, antes da primeira instalação |
-| `o endereço da API não chegou do job conferir` | Procure `may contain secret` no log do `conferir`: um segredo aparece no endereço |
+| `falta <nome> no ambiente apk` | Grave o segredo do passo 4 |
+| `LILICA_URL precisa ser https://servidor` | Tire o caminho e a barra do fim, e use `https://` |
+| `bad decrypt` | A `APK_SENHA` é outra. Grave de novo e acione outra execução |
 | `base64: invalid input` | Grave de novo o arquivo em base64, como no passo 4 |
 | `keystore password was incorrect` | Grave de novo as duas senhas |
 | `versionCode não foi trocado` | O Expo alterou o `build.gradle`. Ajuste o passo `Numerar a versão` |

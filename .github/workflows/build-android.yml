@@ -1,4 +1,6 @@
 # Gera o APK assinado. O passo a passo da chave está em docs/operacao/apk.md.
+# O artefato de repositório público é de todos, e o APK mostra o endereço do app. Por isso
+# os dois artefatos saem cifrados com APK_SENHA.
 name: build-android
 
 on:
@@ -22,13 +24,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     environment: apk
-    outputs:
-      api_url: ${{ steps.endereco.outputs.api_url }}
     steps:
-      - name: Conferir a variável e os segredos
-        id: endereco
+      - name: Conferir os segredos
         env:
-          LILICA_URL: ${{ vars.LILICA_URL }}
+          LILICA_URL: ${{ secrets.LILICA_URL }}
+          APK_SENHA: ${{ secrets.APK_SENHA }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_SENHA: ${{ secrets.ANDROID_KEYSTORE_SENHA }}
           ANDROID_CHAVE_ALIAS: ${{ secrets.ANDROID_CHAVE_ALIAS }}
@@ -36,25 +36,22 @@ jobs:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           falta=0
-          for nome in LILICA_URL ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_SENHA \
-            ANDROID_CHAVE_ALIAS ANDROID_CHAVE_SENHA GOOGLE_SERVICES_JSON; do
+          for nome in LILICA_URL APK_SENHA ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_SENHA \
+            ANDROID_CHAVE_ALIAS ANDROID_CHAVE_SENHA; do
             if [ -z "${!nome}" ]; then
               echo "::error::falta $nome no ambiente apk. Veja docs/operacao/apk.md"
               falta=1
             fi
           done
           [ "$falta" -eq 0 ] || exit 1
+          if [ -z "$GOOGLE_SERVICES_JSON" ]; then
+            echo '::warning::sem GOOGLE_SERVICES_JSON, o APK sai sem push'
+          fi
           # Só a origem: o app acrescenta /api a cada rota.
-          if ! [[ "$LILICA_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$ ]]; then
-            echo '::error::LILICA_URL precisa ser https://servidor, sem caminho'
+          if ! [[ "$LILICA_URL" =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]; then
+            echo '::error::LILICA_URL precisa ser https://servidor, sem caminho nem barra no fim'
             exit 1
           fi
-          # O Actions descarta a saída de job que contém o valor de um segredo.
-          if [[ "$LILICA_URL" == *"$ANDROID_CHAVE_ALIAS"* ]]; then
-            echo '::error::o alias da chave aparece na LILICA_URL. Troque o alias'
-            exit 1
-          fi
-          echo "api_url=${LILICA_URL%/}" >> "$GITHUB_OUTPUT"
 
   # Executa o código das dependências. Não cite aqui nenhum segredo da chave.
   construir:
@@ -63,17 +60,10 @@ jobs:
     timeout-minutes: 60
     environment: apk
     env:
-      EXPO_PUBLIC_API_URL: ${{ needs.conferir.outputs.api_url }}
+      EXPO_PUBLIC_API_URL: ${{ secrets.LILICA_URL }}
     outputs:
       sha256: ${{ steps.resumo.outputs.sha256 }}
     steps:
-      - name: Conferir o endereço recebido
-        run: |
-          if [ -z "$EXPO_PUBLIC_API_URL" ]; then
-            echo '::error::o endereço da API não chegou do job conferir'
-            exit 1
-          fi
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -97,6 +87,7 @@ jobs:
         env:
           GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
+          [ -n "$GOOGLE_SERVICES_JSON" ] || exit 0
           umask 077
           printf '%s' "$GOOGLE_SERVICES_JSON" | base64 --decode > app/google-services.json
 
@@ -142,11 +133,19 @@ jobs:
           sha256="$(sha256sum app-release.apk | cut -d ' ' -f 1)"
           echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
 
+      - name: Cifrar o APK
+        working-directory: app/android/app/build/outputs/apk/release
+        env:
+          APK_SENHA: ${{ secrets.APK_SENHA }}
+        run: |
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:APK_SENHA \
+            -in app-release.apk -out app-release.apk.cifrado
+
       # overwrite: a execução repetida troca o arquivo em vez de falhar.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: NAO-INSTALAR-assinatura-de-depuracao
-          path: app/android/app/build/outputs/apk/release/app-release.apk
+          path: app/android/app/build/outputs/apk/release/app-release.apk.cifrado
           if-no-files-found: error
           overwrite: true
           retention-days: 1
@@ -170,10 +169,14 @@ jobs:
           name: NAO-INSTALAR-assinatura-de-depuracao
           path: ${{ runner.temp }}/construido
 
-      - name: Conferir o APK recebido
+      - name: Decifrar e conferir o APK recebido
         env:
+          APK_SENHA: ${{ secrets.APK_SENHA }}
           SHA256: ${{ needs.construir.outputs.sha256 }}
         run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -pass env:APK_SENHA \
+            -in "$RUNNER_TEMP/construido/app-release.apk.cifrado" \
+            -out "$RUNNER_TEMP/construido/app-release.apk"
           recebido="$(sha256sum "$RUNNER_TEMP/construido/app-release.apk" | cut -d ' ' -f 1)"
           if [ "$recebido" != "$SHA256" ]; then
             echo '::error::o APK recebido não é o que o job construir gerou'
@@ -225,9 +228,16 @@ jobs:
             exit 1
           fi
 
+      - name: Cifrar o APK assinado
+        env:
+          APK_SENHA: ${{ secrets.APK_SENHA }}
+        run: |
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -pass env:APK_SENHA \
+            -in "$RUNNER_TEMP/lilica.apk" -out "$RUNNER_TEMP/lilica.apk.cifrado"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: lilica-${{ github.run_number }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/lilica.apk
+          path: ${{ runner.temp }}/lilica.apk.cifrado
           if-no-files-found: error
           retention-days: 30
