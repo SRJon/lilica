@@ -128,12 +128,9 @@ function Preenchimento({ dose, aoFechar, aoVoltar, enviando, aoEnviar }: Preench
   // O instante que foi no envio, para o recado dizer o dia e a hora dele.
   const [ocorrido, setOcorrido] = useState('');
   const [confirmadas, setConfirmadas] = useState<Confirmacao[]>([]);
-  // Os relatos que a pessoa já viu. Outro relato que chegar pergunta de novo.
-  const [vistos, setVistos] = useState<string[]>([]);
   const [conferida, setConferida] = useState(false);
-  // As doses que a pessoa viu, quando afirma que deu outra além delas. Um "Não sei" desfaz a afirmação.
-  const [aMaisDe, setAMaisDe] = useState<string[]>([]);
-  const [naoSabe, setNaoSabe] = useState(false);
+  const { vistos, aMaisDe, responder } = usarRespostas(campos.resultado);
+  const aMais = aMaisDe.length > 0;
   // O mesmo id em toda tentativa: é ele que impede a dose em dobro no servidor.
   const ids = useRef<Partial<Record<Alvo, string>>>({});
   const { pendentes } = usarFila();
@@ -172,9 +169,6 @@ function Preenchimento({ dose, aoFechar, aoVoltar, enviando, aoEnviar }: Preench
     respondeu.current = false;
     refs.resultado.current?.focus();
   });
-
-  // Quem troca para recusada ou não dada já não deu outra dose.
-  const aMais = aMaisDe.length > 0 && !naoSabe && campos.resultado === 'dada';
 
   // O que já saiu não muda: a troca feita durante o envio se perderia calada.
   const alterar = (parcial: Partial<Campos>) => {
@@ -268,9 +262,7 @@ function Preenchimento({ dose, aoFechar, aoVoltar, enviando, aoEnviar }: Preench
         aoContinuar={(outraDose) => {
           respondeu.current = true;
           if (!pergunta.relatos) return setConferida(true);
-          setVistos([...vistos, ...pergunta.relatos]);
-          if (outraDose) setAMaisDe([...aMaisDe, ...pergunta.relatos]);
-          if (outraDose === false) setNaoSabe(true);
+          responder(pergunta.relatos, outraDose);
         }}
         aoVoltar={aoVoltar}
         comFoco={confirma !== undefined}
@@ -319,6 +311,25 @@ function Preenchimento({ dose, aoFechar, aoVoltar, enviando, aoEnviar }: Preench
       />
     </View>
   );
+}
+
+// O que a pessoa respondeu diante dos relatos que já existem.
+function usarRespostas(resultado: Resultado) {
+  // Outro relato que chegar pergunta de novo.
+  const [vistos, setVistos] = useState<string[]>([]);
+  // As doses que a pessoa viu, quando afirma que deu outra além delas. Um "Não sei" desfaz a afirmação.
+  const [afirmadas, setAfirmadas] = useState<string[]>([]);
+  const [naoSabe, setNaoSabe] = useState(false);
+  return {
+    vistos,
+    // Quem troca para recusada ou não dada já não deu outra dose.
+    aMaisDe: naoSabe || resultado !== 'dada' ? [] : afirmadas,
+    responder(relatos: string[], outraDose?: boolean) {
+      setVistos([...vistos, ...relatos]);
+      if (outraDose) setAfirmadas([...afirmadas, ...relatos]);
+      if (outraDose === false) setNaoSabe(true);
+    },
+  };
 }
 
 type Pergunta = {

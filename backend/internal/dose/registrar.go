@@ -156,22 +156,26 @@ func gravar(ctx context.Context, tx pgx.Tx, m acesso.Membro, c conferida, agora 
 	if err := avisarConferencia(ctx, tx, m, c); err != nil {
 		return Resultado{}, err
 	}
-	if e.Resultado == Dada && com == nil {
-		if err := baixar(ctx, tx, m, e, c.remedio.ID, c.quantidade, agora); err != nil {
-			return Resultado{}, err
-		}
-	}
-	if aMais {
-		// Quem deu a dose sabe que foi outra. A resposta sai na mesma transação do relato.
-		relato, err := lerRelato(ctx, tx, m.Paciente, e.ID)
-		if err != nil {
-			return Resultado{}, err
-		}
-		if err := aceitarDoseAMais(ctx, tx, m, relato, c.remedio, agora); err != nil {
-			return Resultado{}, err
-		}
+	if err := baixarSeVale(ctx, tx, m, c, com, aMais, agora); err != nil {
+		return Resultado{}, err
 	}
 	return Resultado{Registro: e.ID, Novo: true, ConflitoCom: com}, nil
+}
+
+// baixarSeVale baixa a dose dada que não contradiz outra, e a que a pessoa afirma ter dado a mais.
+func baixarSeVale(ctx context.Context, tx pgx.Tx, m acesso.Membro, c conferida, com *uuid.UUID, aMais bool, agora time.Time) error {
+	if c.Resultado == Dada && com == nil {
+		return baixar(ctx, tx, m, c.Entrada, c.remedio.ID, c.quantidade, agora)
+	}
+	if !aMais {
+		return nil
+	}
+	// Quem deu a dose sabe que foi outra. A resposta sai na mesma transação do relato.
+	relato, err := lerRelato(ctx, tx, m.Paciente, c.ID)
+	if err != nil {
+		return err
+	}
+	return aceitarDoseAMais(ctx, tx, m, relato, c.remedio, agora)
 }
 
 // afirmaOutra confere se a pessoa viu toda dose dada que ainda vale. Com um relato que ela não
@@ -199,9 +203,9 @@ func (e Entrada) validar(agora time.Time) error {
 		return campoInvalido("local_aplicacao")
 	case !textoValido(e.Texto, maximoTexto):
 		return campoInvalido("texto")
-	case e.Origem != NaHora && e.Origem != Fila:
+	case !slices.Contains([]string{NaHora, Fila}, e.Origem):
 		return campoInvalido("origem")
-	case len(e.AMaisDe) > 0 && (e.Resultado != Dada || e.PrevistaPara == nil):
+	case len(e.AMaisDe) > 0 && !e.podeSerAMais():
 		return campoInvalido("a_mais_de")
 	}
 	for i, c := range e.Confirmacoes {
@@ -211,6 +215,9 @@ func (e Entrada) validar(agora time.Time) error {
 	}
 	return nil
 }
+
+// podeSerAMais: só a dose dada com horário repete outra.
+func (e Entrada) podeSerAMais() bool { return e.Resultado == Dada && e.PrevistaPara != nil }
 
 // motivoValido exige o motivo só da dose que não foi dada.
 func motivoValido(resultado, motivo string) bool {
