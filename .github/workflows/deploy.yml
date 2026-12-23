@@ -144,11 +144,21 @@ jobs:
           ssh "${opcoes[@]}" "$destino" \
             "'$SERVIDOR_PASTA/implantar.sh' '$IMAGEM_API' '$IMAGEM_WEB' '$IMAGEM_BACKUP'"
 
+      # O proxy da frente pode barrar pedido de datacenter, como o deste job. Por isso a
+      # conferência executa no servidor, direto no Nginx.
+      - name: Conferir a produção
+        env:
+          SERVIDOR_ENDERECO: ${{ secrets.SERVIDOR_ENDERECO }}
+          SERVIDOR_USUARIO: ${{ secrets.SERVIDOR_USUARIO }}
+          LILICA_URL: ${{ secrets.LILICA_URL }}
+        run: |
+          {
+            printf 'export LILICA_NA_ORIGEM=sim LILICA_URL=%q\n' "$LILICA_URL"
+            cat scripts/operacao/conferir-producao.sh
+          } | ssh -i "$RUNNER_TEMP/chave" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$RUNNER_TEMP/servidores" \
+            -o ConnectTimeout=20 "$SERVIDOR_USUARIO@$SERVIDOR_ENDERECO" 'bash -s'
+
       - name: Apagar a chave
         if: always()
         run: rm -f "$RUNNER_TEMP/chave" "$RUNNER_TEMP/servidores"
-
-      - name: Conferir de fora
-        env:
-          LILICA_URL: ${{ secrets.LILICA_URL }}
-        run: bash scripts/operacao/conferir-producao.sh

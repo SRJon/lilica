@@ -106,9 +106,11 @@ As sessões antigas dessa conta caem.
 
 1. Envie o código para a `main` e aprove o job `servidor`. O workflow `deploy` testa, publica as imagens com a tag do commit e troca as que estão em uso.
 2. Antes da troca, o servidor faz um backup. Se o backup falha, a troca não ocorre, e nada muda.
-3. No fim, o workflow confere o endereço público.
+3. No fim, o workflow confere o app dentro do servidor, direto no Nginx.
 
-Para conferir a qualquer momento, no seu computador:
+O proxy da Cloudflare pode barrar pedido de datacenter, e por isso o workflow não usa o endereço público. Na Cloudflare, ajuste *Minimum TLS Version* para 1.2.
+
+Para conferir o caminho completo, no seu computador:
 
 ```bash
 LILICA_URL=https://<endereco> scripts/operacao/conferir-producao.sh
