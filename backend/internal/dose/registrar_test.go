@@ -154,6 +154,10 @@ func (c cenario) segurarRemedio(t *testing.T) pgx.Tx {
 func esperarParadas(t *testing.T, tx pgx.Tx, n int) {
 	t.Helper()
 	for range 500 {
+		// Sem limpar, a transação não vê a conexão que chegou depois.
+		if _, err := tx.Exec(t.Context(), `SELECT pg_stat_clear_snapshot()`); err != nil {
+			t.Fatal(err)
+		}
 		var paradas int
 		err := tx.QueryRow(t.Context(), `SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a USING (pid)
 			WHERE a.datname = current_database() AND NOT l.granted`).Scan(&paradas)
