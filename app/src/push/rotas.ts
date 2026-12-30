@@ -13,6 +13,10 @@ export const ROTAS_DO_AVISO: ReadonlyMap<string, string> = new Map([
   ['prescricao_alterada', '/remedios'],
   ['frasco_vencendo', '/remedios'],
   ['resumo_do_dia', '/linha-do-tempo'],
+  // Hoje mostra por 24 horas o que parou, com link para a ficha.
+  ['remedio_parado', '/'],
+  ['remedio_voltou', '/remedios'],
+  ['conferir_parada', '/'],
 ]);
 
 export function rotaDoAviso(tipo: string): string {

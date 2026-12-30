@@ -66,7 +66,7 @@ type Agendador struct {
 func Novo(pool *pgxpool.Pool, emissor push.Emissor, relogio func() time.Time) *Agendador {
 	return &Agendador{
 		pool: pool, emissor: emissor, relogio: relogio,
-		urgentes: []rotina{{"doses", avisarDoses}},
+		urgentes: []rotina{{"doses", avisarDoses}, {"paradas", avisarParadas}},
 		rotinas: []rotina{
 			{"resumo", avisarResumo},
 			{"reposicoes", avisarReposicoes},

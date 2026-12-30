@@ -160,11 +160,12 @@ func responderRelato(ctx context.Context, w http.ResponseWriter, pool *pgxpool.P
 
 type diaJSON struct {
 	Dia          string       `json:"dia"`
-	Doses        []doseJSON   `json:"doses"`
+	Doses        []DoseJSON   `json:"doses"`
 	SeNecessario []avulsaJSON `json:"se_necessario"`
 }
 
-type doseJSON struct {
+// DoseJSON é o esquema `DoseDoDia` do contrato. A ficha do remédio também o usa.
+type DoseJSON struct {
 	PrescricaoID uuid.UUID           `json:"prescricao_id"`
 	RemedioID    uuid.UUID           `json:"remedio_id"`
 	RemedioNome  string              `json:"remedio_nome"`
@@ -175,6 +176,7 @@ type doseJSON struct {
 	Orientacao   string              `json:"orientacao"`
 	PrevistaPara time.Time           `json:"prevista_para"`
 	Situacao     string              `json:"situacao"`
+	ConferirPor  *string             `json:"conferir_por"`
 	UltimoLocal  *localJSON          `json:"ultimo_local"`
 	Registros    []contrato.Registro `json:"registros"`
 }
@@ -206,18 +208,10 @@ type ultimaJSON struct {
 
 func montarDia(dia time.Time, comHorario []DoseDoDia, avulsas []DoseSeNecessario) diaJSON {
 	saida := diaJSON{
-		Dia: dia.Format(time.DateOnly), Doses: make([]doseJSON, 0, len(comHorario)), SeNecessario: make([]avulsaJSON, 0, len(avulsas)),
+		Dia: dia.Format(time.DateOnly), Doses: make([]DoseJSON, 0, len(comHorario)), SeNecessario: make([]avulsaJSON, 0, len(avulsas)),
 	}
 	for _, d := range comHorario {
-		registros := make([]contrato.Registro, 0, len(d.Relatos))
-		for _, r := range d.Relatos {
-			registros = append(registros, montarRelato(r, d.RemedioNome, d.Unidade))
-		}
-		saida.Doses = append(saida.Doses, doseJSON{
-			PrescricaoID: d.Prescricao, RemedioID: d.Remedio, RemedioNome: d.RemedioNome, Unidade: d.Unidade, Via: d.Via,
-			Tipo: string(d.Tipo), Quantidade: d.Quantidade, Orientacao: d.Orientacao, PrevistaPara: d.PrevistaPara.UTC(),
-			Situacao: d.Situacao, UltimoLocal: montarLocal(d.UltimoLocal), Registros: registros,
-		})
+		saida.Doses = append(saida.Doses, montarDose(d))
 	}
 	for _, d := range avulsas {
 		avulsa := avulsaJSON{
@@ -229,6 +223,22 @@ func montarDia(dia time.Time, comHorario []DoseDoDia, avulsas []DoseSeNecessario
 			avulsa.UltimaDose = &ultimaJSON{RegistroID: u.Registro, Autor: contrato.Pessoa{ID: u.Autor, Nome: u.AutorNome}, OcorridoEm: u.OcorridoEm.UTC()}
 		}
 		saida.SeNecessario = append(saida.SeNecessario, avulsa)
+	}
+	return saida
+}
+
+func montarDose(d DoseDoDia) DoseJSON {
+	registros := make([]contrato.Registro, 0, len(d.Relatos))
+	for _, r := range d.Relatos {
+		registros = append(registros, montarRelato(r, d.RemedioNome, d.Unidade))
+	}
+	saida := DoseJSON{
+		PrescricaoID: d.Prescricao, RemedioID: d.Remedio, RemedioNome: d.RemedioNome, Unidade: d.Unidade, Via: d.Via,
+		Tipo: string(d.Tipo), Quantidade: d.Quantidade, Orientacao: d.Orientacao, PrevistaPara: d.PrevistaPara.UTC(),
+		Situacao: d.Situacao, UltimoLocal: montarLocal(d.UltimoLocal), Registros: registros,
+	}
+	if d.ConferirPor != "" {
+		saida.ConferirPor = &d.ConferirPor
 	}
 	return saida
 }

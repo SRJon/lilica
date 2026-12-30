@@ -115,8 +115,8 @@ function ItemDoHistorico({ alteracao, contexto, topo }: { alteracao: Alteracao; 
 }
 
 function tituloDe({ item_tipo, valor_antigo }: Alteracao): string {
-  if (item_tipo === 'remedio') return valor_antigo ? 'Cadastro alterado' : 'Remédio cadastrado';
-  return valor_antigo ? 'Prescrição alterada' : 'Prescrição cadastrada';
+  if (item_tipo === 'remedio') return valor_antigo ? 'Dados corrigidos' : 'Remédio cadastrado';
+  return valor_antigo ? 'Dose ou horário mudado' : 'Dose e horários cadastrados';
 }
 
 // `era` e `agora` em texto: a diferença não depende de cor nem de risco.
@@ -147,7 +147,7 @@ type Escrever = (valor: unknown, contexto: Contexto) => string | null;
 const CAMPOS = new Map<string, { rotulo: string; escrever: Escrever }>([
   ['nome', { rotulo: 'Nome', escrever: texto }],
   ['unidade', { rotulo: 'Unidade', escrever: daTabela(UNIDADES) }],
-  ['via', { rotulo: 'Via', escrever: daTabela(VIAS) }],
+  ['via', { rotulo: 'Como é dado', escrever: daTabela(VIAS) }],
   ['rendimento', { rotulo: 'Embalagem', escrever: quantidade }],
   ['validade_aberto_dias', { rotulo: 'Validade depois de aberto', escrever: ouNulo('sem prazo', contagem('dia', 'dias')) }],
   ['exige_receita', { rotulo: 'Exige receita', escrever: (valor) => (typeof valor === 'boolean' ? (valor ? 'sim' : 'não') : null) }],

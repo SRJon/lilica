@@ -183,7 +183,9 @@ func texto(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 type cenario struct {
 	testebanco.FamiliaFicticia
 	remedio, prescricao, relato, reposicao, dispositivo uuid.UUID
-	prevista                                            time.Time
+	// O parado é outro remédio: as rotas de dose e de prescrição pedem um em uso.
+	parado, parada uuid.UUID
+	prevista       time.Time
 }
 
 func (a api) novoCenario(t *testing.T) cenario {
@@ -191,11 +193,17 @@ func (a api) novoCenario(t *testing.T) cenario {
 	c := cenario{
 		FamiliaFicticia: testebanco.Familia(t, a.pool),
 		remedio:         uuid.New(), prescricao: uuid.New(), relato: uuid.New(), reposicao: uuid.New(), dispositivo: uuid.New(),
+		parado: uuid.New(),
 	}
 	a.executar(t, `UPDATE usuarios SET senha_hash = $1 WHERE id = $2`, a.hash, c.Responsavel)
 	a.executar(t, `INSERT INTO remedios (id, paciente_id, nome, unidade, via, rendimento, exige_receita, prazo_aviso_dias)
 		VALUES ($1, $2, 'Losartana fictícia', 'comprimido', 'oral', 30, false, 10)`, c.remedio, c.Paciente)
 	a.executar(t, `INSERT INTO reposicoes (id, paciente_id, remedio_id) VALUES ($1, $2, $3)`, c.reposicao, c.Paciente, c.remedio)
+	a.executar(t, `INSERT INTO remedios (id, paciente_id, nome, unidade, via, rendimento, exige_receita, prazo_aviso_dias)
+		VALUES ($1, $2, 'Dipirona fictícia', 'comprimido', 'oral', 30, false, 10)`, c.parado, c.Paciente)
+	c.parada = testebanco.Parada(t, a.pool, testebanco.NovaParada{
+		Paciente: c.Paciente, Remedio: c.parado, Autor: c.Responsavel, Em: time.Now().Add(-time.Hour),
+	})
 
 	// A atual substituiu outra, para `voltar` ter para onde ir.
 	serie := uuid.New()
@@ -241,6 +249,7 @@ var idsDoCaminho = map[string]func(cenario) uuid.UUID{
 	"usuario":    func(c cenario) uuid.UUID { return c.Cuidadoras[2] },
 	"remedio":    func(c cenario) uuid.UUID { return c.remedio },
 	"prescricao": func(c cenario) uuid.UUID { return c.prescricao },
+	"parada":     func(c cenario) uuid.UUID { return c.parada },
 	"registro":   func(c cenario) uuid.UUID { return c.relato },
 	"reposicao":  func(c cenario) uuid.UUID { return c.reposicao },
 	"id":         func(c cenario) uuid.UUID { return c.dispositivo },
@@ -284,7 +293,8 @@ var corpos = map[string]func(cenario) any{
 	"PUT " + doPaciente + "/remedios/{remedio}": func(cenario) any {
 		return dadosDoRemedio(objeto{"motivo": "Caixa nova", "validade_aberto_dias": nil, "prazo_aviso_dias": 10, "saldo_minimo_doses": nil})
 	},
-	"POST " + doPaciente + "/remedios/{remedio}/prescricoes": func(cenario) any { return regraFixa(nil) },
+	"POST " + doPaciente + "/remedios/{remedio}/paradas/{parada}/desfazer": func(cenario) any { return objeto{} },
+	"POST " + doPaciente + "/remedios/{remedio}/prescricoes":               func(cenario) any { return regraFixa(nil) },
 	"POST " + doPaciente + "/prescricoes/{prescricao}/alterar": func(cenario) any {
 		return regraFixa(objeto{"motivo": "Médico alterou", "comecar_agora": false})
 	},
@@ -337,6 +347,9 @@ func temItem(rota web.Rota) bool {
 // definido falha o teste.
 func (a api) pedir(t *testing.T, token string, rota web.Rota, paciente string, c cenario) *httptest.ResponseRecorder {
 	t.Helper()
+	if strings.Contains(rota.Padrao, "{parada}") {
+		c.remedio = c.parado
+	}
 	caminho := parametro.ReplaceAllStringFunc(rota.Padrao, func(p string) string {
 		nome := strings.Trim(p, "{}")
 		if nome == "paciente" {

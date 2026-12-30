@@ -445,7 +445,11 @@ paths:
                         dias_restantes: null
                         doses_restantes: 9
                         baixo: false
-                vazio: { value: { itens: [] } }
+                    parados:
+                      - id: 58585858-5858-4858-8858-585858585858
+                        nome: Metoprolol 25 mg
+                        parada: { id: 83838383-8383-4383-8383-838383838383, autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana }, parado_em: '2026-12-22T13:05:00Z', motivo: O médico mandou parar, desfazer_ate: '2026-12-23T13:05:00Z' }
+                vazio: { value: { itens: [], parados: [] } }
         '401': { $ref: '#/components/responses/NaoAutenticado' }
         '403': { $ref: '#/components/responses/Proibido' }
         '404': { $ref: '#/components/responses/NaoEncontrado' }
@@ -488,8 +492,12 @@ paths:
     put:
       operationId: alterarRemedio
       tags: [remedios]
-      summary: Altera o remédio, com motivo
-      description: O corpo substitui todos os campos. A alteração entra no histórico.
+      summary: Altera o remédio
+      description: |-
+        O corpo substitui todos os campos. A alteração entra no histórico.
+        O motivo é obrigatório quando muda algo além do nome. Sem ele, a resposta é 422 em `motivo`.
+        Se só o nome mudou, o motivo ausente ou em branco vira `correção do nome`.
+        Se nada mudou e não há motivo, a resposta traz a ficha, sem histórico e sem aviso.
       requestBody:
         required: true
         content:
@@ -549,6 +557,78 @@ paths:
         '404': { $ref: '#/components/responses/NaoEncontrado' }
         '500': { $ref: '#/components/responses/ErroInterno' }
 
+  /api/pacientes/{paciente}/remedios/{remedio}/paradas:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+    post:
+      operationId: pararRemedio
+      # Etapa 2. O servidor da etapa 1 ainda não tem esta rota, e `comparar.sh` cobra isso.
+      x-etapa: 2
+      tags: [remedios]
+      summary: Para de usar o remédio, com motivo
+      description: |
+        Encerra na hora as prescrições em vigor e as futuras. Nenhuma dose sem registro do remédio
+        volta à lista ou aos avisos. A reposição em curso fica dispensada, e o saldo não muda. A equipe
+        recebe um push. Não existe envio pela fila. Remédio já parado devolve 200 com a ficha atual.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/NovaParada' }
+            example: { id: 83838383-8383-4383-8383-838383838383, motivo: O médico mandou parar }
+      responses:
+        '200': { $ref: '#/components/responses/FichaDoRemedio' }
+        '201': { $ref: '#/components/responses/FichaDoRemedio' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409': { $ref: '#/components/responses/IdEmUso' }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
+  /api/pacientes/{paciente}/remedios/{remedio}/paradas/{parada}/desfazer:
+    parameters:
+      - { $ref: '#/components/parameters/Paciente' }
+      - { $ref: '#/components/parameters/Remedio' }
+      - { $ref: '#/components/parameters/Parada' }
+    post:
+      operationId: desfazerParada
+      tags: [remedios]
+      summary: Desfaz a parada, em até 24 horas
+      description: |
+        Reabre só as prescrições que esta parada encerrou, com os mesmos horários. A dose com horário
+        dentro da parada volta em `conferir_antes`. Repetir o pedido devolve a ficha atual.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DesfazerParada' }
+            examples:
+              comum: { value: {} }
+              nome_confirmado: { value: { confirma_nome: true } }
+      responses:
+        '200': { $ref: '#/components/responses/FichaDoRemedio' }
+        '401': { $ref: '#/components/responses/NaoAutenticado' }
+        '403': { $ref: '#/components/responses/Proibido' }
+        '404': { $ref: '#/components/responses/NaoEncontrado' }
+        '409':
+          description: |
+            `remedio_em_uso`, quando o remédio já voltou com dose nova. `prazo_encerrado`, depois de
+            `desfazer_ate`. `nome_repetido`, quando outro remédio em uso tem o mesmo nome e falta
+            `confirma_nome`. Nada foi gravado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              examples:
+                remedio_em_uso: { value: { codigo: remedio_em_uso, mensagem: Conflito com o estado atual., detalhe: '' } }
+                prazo_encerrado: { value: { codigo: prazo_encerrado, mensagem: Conflito com o estado atual., detalhe: '' } }
+                nome_repetido: { value: { codigo: nome_repetido, mensagem: Conflito com o estado atual., detalhe: '' } }
+        '413': { $ref: '#/components/responses/CorpoGrande' }
+        '422': { $ref: '#/components/responses/EntradaInvalida' }
+        '500': { $ref: '#/components/responses/ErroInterno' }
+
   /api/pacientes/{paciente}/remedios/{remedio}/prescricoes:
     parameters:
       - { $ref: '#/components/parameters/Paciente' }
@@ -557,7 +637,10 @@ paths:
       operationId: criarPrescricao
       tags: [prescricoes]
       summary: Prescrição nova
-      description: Abre uma série. Hoje valem só os horários que ainda não passaram.
+      description: |
+        Abre uma série. Hoje valem só os horários que ainda não passaram. Em remédio parado, `parada`
+        é obrigatória, e a mesma gravação encerra a parada: é a volta com dose nova. Vale a qualquer
+        tempo. O remédio só volta a ser usado se a prescrição for aceita.
       requestBody:
         required: true
         content:
@@ -570,13 +653,27 @@ paths:
                 value: { id: 63636363-6363-4363-8363-636363636363, tipo: variavel, horarios: ['08:00'], orientacao: 'Conforme a glicemia, na tabela da receita.', referencia_dia: '20' }
               se_necessario:
                 value: { id: 64646464-6464-4464-8464-646464646464, tipo: se_necessario, quantidade: '20', intervalo_minimo_min: 360, maximo_dia: 4 }
+              volta_a_usar:
+                value: { id: 61616161-6161-4161-8161-616161616161, parada: 83838383-8383-4383-8383-838383838383, confirma_nome: true, tipo: fixa, quantidade: '1', horarios: ['08:00'] }
       responses:
         '200': { $ref: '#/components/responses/PrescricaoGravada' }
         '201': { $ref: '#/components/responses/PrescricaoGravada' }
         '401': { $ref: '#/components/responses/NaoAutenticado' }
         '403': { $ref: '#/components/responses/Proibido' }
         '404': { $ref: '#/components/responses/NaoEncontrado' }
-        '409': { $ref: '#/components/responses/IdEmUso' }
+        '409':
+          description: |
+            `remedio_parado`, sem `parada` em remédio parado. `remedio_em_uso`, quando a parada já foi
+            encerrada. `nome_repetido`, quando outro remédio em uso tem o mesmo nome e falta
+            `confirma_nome`. `id_em_uso`, como nas outras rotas. Nada foi gravado.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Erro' }
+              examples:
+                remedio_parado: { value: { codigo: remedio_parado, mensagem: Conflito com o estado atual., detalhe: '' } }
+                remedio_em_uso: { value: { codigo: remedio_em_uso, mensagem: Conflito com o estado atual., detalhe: '' } }
+                nome_repetido: { value: { codigo: nome_repetido, mensagem: Conflito com o estado atual., detalhe: '' } }
+                id_em_uso: { value: { codigo: id_em_uso, mensagem: Conflito com o estado atual., detalhe: '' } }
         '413': { $ref: '#/components/responses/CorpoGrande' }
         '422': { $ref: '#/components/responses/EntradaInvalida' }
         '500': { $ref: '#/components/responses/ErroInterno' }
@@ -736,12 +833,14 @@ paths:
           description: |
             `fora_do_limite`, `conferir_antes` ou `id_em_uso`. Nos dois primeiros nada foi gravado, e o
             app repete o envio com o código em `confirmacoes`. Em `fora_do_limite`, `detalhe` traz uma
-            frase pronta, com hora local e autor da última dose.
+            frase pronta, com hora local e autor da última dose. Em remédio parado, a dose dada a partir
+            da hora da parada também volta `fora_do_limite`, com horário ou não, e a frase fala da parada.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Erro' }
               examples:
                 fora_do_limite: { value: { codigo: fora_do_limite, mensagem: Conflito com o estado atual., detalhe: 'Última dose em 22/12 às 8h05, por Ana.' } }
+                remedio_parado: { value: { codigo: fora_do_limite, mensagem: Conflito com o estado atual., detalhe: 'Este remédio parou de ser usado às 10h05, por Ana.' } }
                 conferir_antes: { value: { codigo: conferir_antes, mensagem: Conflito com o estado atual., detalhe: '' } }
                 id_em_uso: { value: { codigo: id_em_uso, mensagem: Conflito com o estado atual., detalhe: '' } }
         '413': { $ref: '#/components/responses/CorpoGrande' }
@@ -1326,6 +1425,12 @@ components:
       required: true
       schema: { $ref: '#/components/schemas/Id' }
       example: 66666666-6666-4666-8666-666666666666
+    Parada:
+      name: parada
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Id' }
+      example: 83838383-8383-4383-8383-838383838383
     Registro:
       name: registro
       in: path
@@ -1393,12 +1498,13 @@ components:
           schema: { $ref: '#/components/schemas/Erro' }
           example: { codigo: id_em_uso, mensagem: Conflito com o estado atual., detalhe: '' }
     PrescricaoDesatualizada:
-      description: '`prescricao_desatualizada`, quando outra pessoa já substituiu esta. `id_em_uso`, quando o id já pertence a outro item, autor ou paciente.'
+      description: '`prescricao_desatualizada`, quando outra pessoa já substituiu esta, ou quando uma parada a encerrou e o remédio já voltou com outra dose. `remedio_parado`, quando o remédio não está em uso. `id_em_uso`, quando o id já pertence a outro item, autor ou paciente.'
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Erro' }
           examples:
             prescricao_desatualizada: { value: { codigo: prescricao_desatualizada, mensagem: Conflito com o estado atual., detalhe: '' } }
+            remedio_parado: { value: { codigo: remedio_parado, mensagem: Conflito com o estado atual., detalhe: '' } }
             id_em_uso: { value: { codigo: id_em_uso, mensagem: Conflito com o estado atual., detalhe: '' } }
     EntradaInvalida:
       description: '`entrada_invalida`, com o nome do campo em `detalhe`.'
@@ -1481,6 +1587,8 @@ components:
                 autor: { id: 22222222-2222-4222-8222-222222222222, nome: Bia }
             embalagem_aberta: { id: 82828282-8282-4282-8282-828282828282, aberta_em: '2026-11-27T11:00:00Z', vence_em: '2026-12-25', encerrada_em: null, autor: { id: 11111111-1111-4111-8111-111111111111, nome: Ana } }
             ultimo_local: { local_aplicacao: 'Abdômen, lado esquerdo', ocorrido_em: '2026-12-22T11:05:00Z' }
+            parada: null
+            sem_registro: []
     PrescricaoGravada:
       description: A prescrição criada.
       content:
@@ -1687,7 +1795,7 @@ components:
           type: string
           description: |
             Em `entrada_invalida`, o nome do campo. Em `fora_do_limite`, a frase com hora e autor da
-            última dose. Nos outros códigos, vazio.
+            última dose ou da parada. Nos outros códigos, vazio.
     CodigoDeErro:
       type: string
       enum:
@@ -1703,6 +1811,10 @@ components:
         - prescricao_desatualizada
         - conflito_aberto
         - conflito_resolvido
+        - remedio_parado
+        - remedio_em_uso
+        - prazo_encerrado
+        - nome_repetido
         - fora_do_limite
         - conferir_antes
         - id_em_uso
@@ -1912,7 +2024,12 @@ components:
       properties:
         itens:
           type: array
+          description: Só os em uso.
           items: { $ref: '#/components/schemas/Remedio' }
+        parados:
+          type: array
+          description: Da parada mais nova para a mais antiga. Ausente em servidor antigo.
+          items: { $ref: '#/components/schemas/RemedioParado' }
     FichaDoRemedio:
       allOf:
         - { $ref: '#/components/schemas/Remedio' }
@@ -1928,10 +2045,61 @@ components:
               description: O saldo se todas as `doses_a_conferir` forem dose a mais. Igual a `saldo` quando nenhuma mudaria a conta.
             prescricoes:
               type: array
-              description: As prescrições em vigor hoje e as que começam amanhã.
+              description: As prescrições em vigor hoje e as que começam amanhã. Vazia em remédio parado.
               items: { $ref: '#/components/schemas/Prescricao' }
             embalagem_aberta: { oneOf: [{ $ref: '#/components/schemas/EmbalagemAberta' }, { type: 'null' }] }
             ultimo_local: { oneOf: [{ $ref: '#/components/schemas/UltimoLocal' }, { type: 'null' }] }
+            parada:
+              description: A parada aberta. `null` em remédio em uso. Ausente em servidor antigo, e vale `null`.
+              oneOf: [{ $ref: '#/components/schemas/Parada' }, { type: 'null' }]
+            sem_registro:
+              type: array
+              description: |
+                Doses vencidas de hoje e de ontem que a parada tirou da lista, e as que esperam
+                conferência por `parada`. Os dias contam da parada. Vale em remédio parado e, depois da
+                volta, em remédio em uso, até alguém registrar. Ausente em servidor antigo.
+              items: { $ref: '#/components/schemas/DoseDoDia' }
+    ResumoDaParada:
+      type: object
+      required: [id, autor, parado_em, motivo, desfazer_ate]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        autor: { $ref: '#/components/schemas/Pessoa' }
+        parado_em: { $ref: '#/components/schemas/Instante' }
+        motivo: { type: string }
+        desfazer_ate: { $ref: '#/components/schemas/Instante', description: 'Último instante para `desfazerParada`, 24 horas depois de `parado_em`.' }
+    Parada:
+      type: object
+      required: [id, autor, parado_em, motivo, desfazer_ate, prescricoes]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        autor: { $ref: '#/components/schemas/Pessoa' }
+        parado_em: { $ref: '#/components/schemas/Instante' }
+        motivo: { type: string }
+        desfazer_ate: { $ref: '#/components/schemas/Instante', description: 'Último instante para `desfazerParada`, 24 horas depois de `parado_em`.' }
+        prescricoes:
+          type: array
+          description: As que esta parada encerrou. `desfazerParada` reabre estas.
+          items: { $ref: '#/components/schemas/Prescricao' }
+    RemedioParado:
+      type: object
+      required: [id, nome, parada]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        nome: { type: string }
+        parada: { $ref: '#/components/schemas/ResumoDaParada' }
+    NovaParada:
+      type: object
+      additionalProperties: false
+      required: [id, motivo]
+      properties:
+        id: { $ref: '#/components/schemas/Id' }
+        motivo: { $ref: '#/components/schemas/Motivo' }
+    DesfazerParada:
+      type: object
+      additionalProperties: false
+      properties:
+        confirma_nome: { type: boolean, description: A pessoa viu que outro remédio em uso tem o mesmo nome. }
     UltimoLocal:
       type: object
       description: Último local de aplicação do remédio injetável.
@@ -1956,9 +2124,12 @@ components:
     RemedioAlterado:
       type: object
       additionalProperties: false
-      required: [motivo, nome, unidade, via, rendimento, validade_aberto_dias, exige_receita, prazo_aviso_dias, saldo_minimo_doses]
+      required: [nome, unidade, via, rendimento, validade_aberto_dias, exige_receita, prazo_aviso_dias, saldo_minimo_doses]
       properties:
-        motivo: { $ref: '#/components/schemas/Motivo' }
+        motivo:
+          type: string
+          maxLength: 500
+          description: Obrigatório quando muda algo além do nome.
         nome: { $ref: '#/components/schemas/Nome' }
         unidade: { $ref: '#/components/schemas/Unidade' }
         via: { $ref: '#/components/schemas/Via' }
@@ -1974,7 +2145,7 @@ components:
         id: { $ref: '#/components/schemas/Id' }
         autor: { $ref: '#/components/schemas/Pessoa' }
         criada_em: { $ref: '#/components/schemas/Instante' }
-        motivo: { type: string, description: 'No cadastro, vale `cadastro`.' }
+        motivo: { type: string, description: 'No cadastro, vale `cadastro`. Na correção só do nome sem motivo, vale `correção do nome`.' }
         item_tipo: { type: string, enum: [remedio, prescricao] }
         item_id: { $ref: '#/components/schemas/Id' }
         valor_antigo:
@@ -2042,7 +2213,7 @@ components:
         inicio: { $ref: '#/components/schemas/Dia' }
         fim: { type: [string, 'null'], format: date, description: Último dia com dose. }
         encerrada_em:
-          description: Instante da troca com `comecar_agora`.
+          description: Instante da troca com `comecar_agora`, ou da parada do remédio.
           oneOf: [{ $ref: '#/components/schemas/Instante' }, { type: 'null' }]
         substituida_por: { oneOf: [{ $ref: '#/components/schemas/Id' }, { type: 'null' }] }
         intervalo_minimo_min: { type: [integer, 'null'], minimum: 1, description: Minutos entre doses só se necessário. }
@@ -2065,6 +2236,8 @@ components:
       required: [id, tipo]
       properties:
         id: { $ref: '#/components/schemas/Id' }
+        parada: { $ref: '#/components/schemas/Id', description: 'A parada aberta que esta prescrição encerra. Obrigatória em remédio parado.' }
+        confirma_nome: { type: boolean, description: 'Só com `parada`. A pessoa viu que outro remédio em uso tem o mesmo nome.' }
         tipo: { $ref: '#/components/schemas/TipoDePrescricao' }
         quantidade: { $ref: '#/components/schemas/QuantidadePositiva' }
         horarios: { $ref: '#/components/schemas/Horarios' }
@@ -2146,6 +2319,13 @@ components:
           type: string
           enum: [pendente, dada, recusada, nao_dada, atrasada, conferir_antes]
           description: Dose `recusada` ainda aceita dose dada. O conflito aparece em `registros`.
+        conferir_por:
+          type: [string, 'null']
+          enum: [parada, mudanca, null]
+          description: |
+            Por que a dose está em `conferir_antes`. `parada`: o remédio estava parado neste horário.
+            `mudanca`: chegou dose de antes da mudança de dose ou horário, ou dada adiantada. Com os
+            dois motivos, vale `parada`. `null` nas outras situações. Ausente em servidor antigo.
         ultimo_local: { oneOf: [{ $ref: '#/components/schemas/UltimoLocal' }, { type: 'null' }] }
         registros:
           type: array

@@ -26,10 +26,36 @@ func TestTodoTipoTemTexto(t *testing.T) {
 	}
 }
 
-// A spec lista 12 avisos (6 de dose e 6 outros). Nova constante exige revisar a lista.
+// A spec lista 15 avisos (6 de dose, 6 outros e 3 da parada). Nova constante exige revisar a lista.
 func TestQuantidadeDeTipos(t *testing.T) {
-	if n := len(Tipos()); n != 12 {
-		t.Fatalf("Tipos: esperava 12 avisos da spec, veio %d", n)
+	if n := len(Tipos()); n != 15 {
+		t.Fatalf("Tipos: esperava 15 avisos da spec, veio %d", n)
+	}
+}
+
+// Textos de push da spec (seção "Textos de push"), copiados letra por letra.
+func TestTextoDaParada(t *testing.T) {
+	casos := []struct {
+		tipo   Tipo
+		titulo string
+		corpo  string
+	}{
+		{TipoRemedioParado, "Remédio parado", "Um remédio parou de ser usado. Confira no app antes da próxima dose."},
+		{TipoRemedioVoltou, "Remédio de volta", "Um remédio voltou a ser usado. Confira no app antes da próxima dose."},
+		{TipoConferirParada, "Conferir uma dose", "Um remédio voltou a ser usado e há dose sem registro. Confira no app se alguém já deu."},
+	}
+	for _, c := range casos {
+		titulo, corpo, ok := TextoDe(c.tipo)
+		if !ok {
+			t.Errorf("TextoDe(%q) devolveu ok falso", c.tipo)
+			continue
+		}
+		if titulo != c.titulo {
+			t.Errorf("título de %q: esperava %q, veio %q", c.tipo, c.titulo, titulo)
+		}
+		if corpo != c.corpo {
+			t.Errorf("corpo de %q: esperava %q, veio %q", c.tipo, c.corpo, corpo)
+		}
 	}
 }
 

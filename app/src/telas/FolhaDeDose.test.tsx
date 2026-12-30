@@ -482,6 +482,7 @@ describe('FolhaDeDose', () => {
     expect(rn.screen.getByText('Dose fora do limite da receita')).toBeTruthy();
     expect(rn.screen.getByText(/^Última dose em 22\/12 às 8h05, por Ana\./)).toBeTruthy();
     await tocar('Registrar mesmo assim');
+    expect(rn.screen.getByText('Chegou um registro de antes da mudança de dose ou horário. Confira se o remédio já foi dado.')).toBeTruthy();
     // As confirmações somam.
     await tocar('Já conferi, registrar');
     expect(doses().map(({ corpo }) => (corpo as { confirmacoes: string[] }).confirmacoes)).toEqual([
@@ -582,10 +583,44 @@ describe('FolhaDeDose', () => {
     await rn.render(arvore({ ...FIXA, situacao: 'conferir_antes' } as DoseParaRegistrar));
     expect(rn.screen.getByText('Conferir antes de dar')).toBeTruthy();
     expect(rn.screen.queryByRole('button', { name: 'Salvar dose' })).toBeNull();
+    expect(rn.screen.getByText('Chegou um registro de antes da mudança de dose ou horário. Confira se o remédio já foi dado.')).toBeTruthy();
     await tocar('Já conferi, continuar');
     await salvar();
     expect(doses()).toHaveLength(1);
     expect(doses()[0].corpo).toMatchObject({ confirmacoes: ['conferir_antes'] });
+  });
+
+  it('conferir antes por parada: a explicação diz que o remédio estava parado, no lugar da mudança', async () => {
+    await rn.render(arvore({ ...FIXA, situacao: 'conferir_antes', conferir_por: 'parada' } as DoseParaRegistrar));
+    expect(rn.screen.getByText('Conferir antes de dar')).toBeTruthy();
+    expect(rn.screen.getByText('O remédio estava parado neste horário. Confira antes de dar.')).toBeTruthy();
+    expect(rn.screen.queryByText('Chegou um registro de antes da mudança de dose ou horário. Confira se o remédio já foi dado.')).toBeNull();
+  });
+
+  it('conferir antes por parada de ontem: a explicação pede conferir antes de registrar', async () => {
+    await rn.render(arvore({ ...FIXA, situacao: 'conferir_antes', conferir_por: 'parada', prevista_para: '2026-12-21T12:00:00Z' } as DoseParaRegistrar));
+    expect(rn.screen.getByText('O remédio estava parado neste horário. Confira antes de registrar.')).toBeTruthy();
+  });
+
+  it('conferir antes por mudança: a explicação continua a de mudança de dose', async () => {
+    await rn.render(arvore({ ...FIXA, situacao: 'conferir_antes', conferir_por: 'mudanca' } as DoseParaRegistrar));
+    expect(rn.screen.getByText('Chegou um registro de antes da mudança de dose ou horário. Confira se o remédio já foi dado.')).toBeTruthy();
+  });
+
+  it('409 conferir_antes de dose parada: a pergunta usa a explicação da parada', async () => {
+    mockEnviar.mockRejectedValueOnce(new FalhaDaApi(409, 'conferir_antes'));
+    await rn.render(arvore({ ...FIXA, conferir_por: 'parada' } as DoseParaRegistrar));
+    await salvar();
+    expect(rn.screen.getByText('Conferir antes de dar')).toBeTruthy();
+    expect(rn.screen.getByText('O remédio estava parado neste horário. Confira antes de dar.')).toBeTruthy();
+  });
+
+  it('409 fora_do_limite por parada: a folha mostra a frase que o servidor manda', async () => {
+    mockEnviar.mockRejectedValueOnce(new FalhaDaApi(409, 'fora_do_limite', 'Este remédio parou de ser usado às 10h05, por Ana.'));
+    await rn.render(arvore(FIXA));
+    await salvar();
+    expect(rn.screen.getByText('Dose fora do limite da receita')).toBeTruthy();
+    expect(rn.screen.getByText(/^Este remédio parou de ser usado às 10h05, por Ana\./)).toBeTruthy();
   });
 
   it.each(['fora_do_limite', 'conferir_antes'])('%s na tela: o relato que chega depois pergunta antes', async (codigo) => {
@@ -671,6 +706,20 @@ describe('FolhaDeDose', () => {
     await salvar();
     expect(doses()[0].corpo).toMatchObject({ ocorrido_em: '2026-12-23T01:30:00Z' });
     expect(rn.screen.getByText('Losartana 50 mg: dose dada ontem, às 22h30.')).toBeTruthy();
+  });
+
+  it.each([
+    ['ontem', '2026-12-22T11:00:00Z', '08:00', '2026-12-22T11:00:00Z', 'Vale para ontem, às 8h.'],
+    ['ontem, na hora de agora', '2026-12-22T15:00:00Z', '12:00', '2026-12-22T15:00:00Z', 'Vale para ontem, às 12h.'],
+    ['três dias atrás', '2026-12-20T11:00:00Z', '08:10', '2026-12-20T11:10:00Z', undefined],
+    ['três dias atrás, dada depois da meia-noite', '2026-12-21T02:00:00Z', '00:30', '2026-12-21T03:30:00Z', undefined],
+  ])('dose de %s: a hora vale para a passagem mais perto do horário previsto', async (_, prevista_para, hora, ocorrido_em, frase) => {
+    jest.setSystemTime(new Date('2026-12-23T15:00:00Z'));
+    await rn.render(arvore({ ...FIXA, prevista_para }));
+    await escrever('Hora', hora);
+    if (frase) expect(await rn.screen.findByText(frase)).toBeTruthy();
+    await salvar();
+    expect(doses()[0].corpo).toMatchObject({ ocorrido_em, prevista_para });
   });
 
   it('dose da meia-noite dada antes da virada: a hora entra em ontem, com o dia à vista', async () => {

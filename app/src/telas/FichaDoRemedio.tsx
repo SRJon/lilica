@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { AppState, Keyboard, Platform, StyleSheet, useWindowDimensions, View, type TextInput } from 'react-native';
-import { useFocusEffect, useRouter } from 'expo-router';
+import { AppState, Keyboard, Platform, Pressable, StyleSheet, useWindowDimensions, View, type TextInput } from 'react-native';
+import { useFocusEffect, useRouter, type Href } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { FalhaDaApi, pedir, usarPaciente } from '../api/cliente';
 import { deixaDuvida } from '../api/duvida';
@@ -13,6 +13,9 @@ import { Campo } from '../componentes/Campo';
 import { Estado, type EstadoProps } from '../componentes/Estado';
 import { Ficha, type ParFicha } from '../componentes/Ficha';
 import { Folha } from '../componentes/Folha';
+import { usarFoco } from '../componentes/foco';
+import { Icone, type NomeIcone } from '../componentes/Icone';
+import { Recolhivel } from '../componentes/Recolhivel';
 import { usarRecado } from '../componentes/Recado';
 import { RegiaoViva } from '../componentes/RegiaoViva';
 import { Tela } from '../componentes/Tela';
@@ -36,6 +39,8 @@ import {
   type Contexto,
   type Troca,
 } from './Historico';
+import { AcaoDaParada, BlocoDaParada, DosesSemRegistro } from './FichaParada';
+import { paradaDe, semRegistroDe } from './parada';
 import { ConflitoDoRegistro } from './ConflitoDoRegistro';
 import { Movimentos } from './Movimentos';
 
@@ -57,18 +62,29 @@ const rotaDaFicha = (id: string) => `/remedios/${encodeURIComponent(id)}` as con
 export function FichaDoRemedio({ id }: { id: string }) {
   const { id: paciente, fuso } = usarPaciente();
   const consulta = usarRemedio(paciente, id);
-  const hoje = diaEHora(usarFichaEmDia(paciente, éNaoEncontrado(consulta.error)), fuso).dia;
+  const agora = usarFichaEmDia(paciente, éNaoEncontrado(consulta.error));
+  const hoje = diaEHora(agora, fuso).dia;
   const roteador = useRouter();
   const ficha = consulta.data;
   if (!ficha || éNaoEncontrado(consulta.error)) return <SemFicha consulta={consulta} />;
+  const parada = paradaDe(ficha);
   return (
     <Tela
       titulo={ficha.nome}
       volta={{ rotulo: 'Remédios', aoTocar: () => roteador.dismissTo('/remedios') }}
-      acao={<AcaoPrincipal ficha={ficha} hoje={hoje} />}
+      aoLadoDoTitulo={
+        <Botao
+          rotulo="Editar"
+          nomeAcessivel="Editar nome ou dados"
+          icone="registrar"
+          aoTocar={() => roteador.push(`${rotaDaFicha(ficha.id)}/cadastro`)}
+          testID="remedio-ficha-editar"
+        />
+      }
+      acao={parada ? <AcaoDaParada key={parada.id} ficha={ficha} parada={parada} agora={agora} /> : undefined}
     >
       <Estado consulta={consulta} fuso={fuso} vazio={{ quando: () => false, titulo: '', frase: '' }}>
-        {(dados) => <Blocos ficha={dados} contexto={{ unidade: dados.unidade, fuso, hoje }} />}
+        {(dados) => <Blocos ficha={dados} contexto={{ unidade: dados.unidade, fuso, hoje }} agora={agora} />}
       </Estado>
     </Tela>
   );
@@ -129,32 +145,32 @@ function usarFichaEmDia(paciente: string, naoEncontrado: boolean): string {
   return agora;
 }
 
-function AcaoPrincipal({ ficha, hoje }: { ficha: DadosDaFicha; hoje: string }) {
+// A pessoa abre a ficha com uma destas tarefas em mente.
+function Tarefas({ ficha, hoje }: { ficha: DadosDaFicha; hoje: string }) {
   const roteador = useRouter();
   const [escolhendo, setEscolhendo] = useState(false);
+  const ir = (caminho: string) => roteador.push(`${rotaDaFicha(ficha.id)}/${caminho}` as Href);
   const alteraveis = ficha.prescricoes.filter(podeMudar);
-  const abrir = ({ id }: Prescricao) => roteador.push(`${rotaDaFicha(ficha.id)}/prescricao?prescricao=${encodeURIComponent(id)}`);
-  if (alteraveis.length === 0) {
-    return (
-      <Botao
-        tipo="cheio"
-        rotulo="Cadastrar prescrição"
-        aoTocar={() => roteador.push(`${rotaDaFicha(ficha.id)}/prescricao?modo=nova`)}
-        testID="remedio-ficha-acao"
-      />
-    );
-  }
+  const abrir = ({ id }: Prescricao) => ir(`prescricao?prescricao=${encodeURIComponent(id)}`);
+  const mudarDose = () => (alteraveis.length === 1 ? abrir(alteraveis[0]) : setEscolhendo(true));
   return (
-    <>
-      <Botao
-        tipo="cheio"
-        rotulo="Alterar prescrição"
-        aoTocar={() => (alteraveis.length === 1 ? abrir(alteraveis[0]) : setEscolhendo(true))}
-        testID="remedio-ficha-acao"
-      />
-      <Folha aberta={escolhendo} titulo="Alterar prescrição" aoFechar={() => setEscolhendo(false)}>
+    <View testID="remedio-ficha-tarefas">
+      <View style={estilo.pergunta}>
+        <Texto papel="titulo" forte>
+          O que você quer fazer?
+        </Texto>
+      </View>
+      <Tarefa rotulo="Chegou remédio" icone="darEntrada" aoTocar={() => ir('estoque?modo=entrada')} testID="remedio-ficha-entrada" />
+      <Tarefa rotulo="Contar o que tem" icone="dose" aoTocar={() => ir('estoque?modo=contagem')} testID="remedio-ficha-contagem" />
+      {paradaDe(ficha) ? null : alteraveis.length > 0 ? (
+        <Tarefa rotulo="Mudar dose ou horário" icone="hora" aoTocar={mudarDose} testID="remedio-ficha-acao" />
+      ) : (
+        <Tarefa rotulo="Cadastrar dose e horários" icone="hora" aoTocar={() => ir('prescricao?modo=nova')} testID="remedio-ficha-acao" />
+      )}
+      <Tarefa rotulo="Corrigir nome ou dados" icone="registrar" aoTocar={() => ir('cadastro')} testID="remedio-ficha-corrigir" />
+      <Folha aberta={escolhendo} titulo="Mudar dose ou horário" aoFechar={() => setEscolhendo(false)}>
         <View style={estilo.junto}>
-          <Texto papel="base">Qual prescrição mudou?</Texto>
+          <Texto papel="base">Qual dose mudou?</Texto>
           {alteraveis.map((prescricao) => (
             <Botao
               key={prescricao.id}
@@ -167,31 +183,65 @@ function AcaoPrincipal({ ficha, hoje }: { ficha: DadosDaFicha; hoje: string }) {
           ))}
         </View>
       </Folha>
-    </>
+    </View>
   );
 }
 
-function Blocos({ ficha, contexto }: { ficha: DadosDaFicha; contexto: Contexto }) {
+function Tarefa({ rotulo, icone, aoTocar, testID }: { rotulo: string; icone: NomeIcone; aoTocar: () => void; testID: string }) {
+  const { cores } = usarTema();
+  const foco = usarFoco();
+  return (
+    <Pressable
+      testID={testID}
+      role="button"
+      aria-label={rotulo}
+      onPress={aoTocar}
+      onFocus={foco.onFocus}
+      onBlur={foco.onBlur}
+      style={[estilo.tarefa, { borderTopColor: cores.linha }, foco.contorno]}
+    >
+      <Icone nome={icone} cor="caneta" />
+      <View style={estilo.flexivel}>
+        <Texto papel="base" cor="caneta" forte>
+          {rotulo}
+        </Texto>
+      </View>
+      <Icone nome="proximo" cor="texto-2" />
+    </Pressable>
+  );
+}
+
+function Blocos({ ficha, contexto, agora }: { ficha: DadosDaFicha; contexto: Contexto; agora: string }) {
   const { id: paciente } = usarPaciente();
   const alteracoes = usarAlteracoes(paciente, ficha.id);
   const { width } = useWindowDimensions();
   const coluna = width >= tokens.medida.quebraComputador ? estilo.coluna : null;
+  const parada = paradaDe(ficha);
+  const deAntes = parada?.prescricoes.map((prescricao) => rotuloDe(prescricao, contexto.unidade, contexto.hoje)) ?? [];
   return (
     <View style={[estilo.blocos, coluna ? estilo.lado : null]}>
       <View style={[estilo.blocos, coluna]}>
+        {parada ? <BlocoDaParada parada={parada} doses={deAntes} contexto={contexto} agora={agora} /> : null}
+        <DosesSemRegistro doses={semRegistroDe(ficha)} titulo={parada ? 'Ficou sem registro antes da parada' : 'Falta registrar'} contexto={contexto} />
         <Saldo ficha={ficha} hoje={contexto.hoje} />
-        <Orientacao prescricoes={ficha.prescricoes} contexto={contexto} />
-        <Prescricoes ficha={ficha} contexto={contexto} alteracoes={alteracoes} />
+        <Tarefas ficha={ficha} hoje={contexto.hoje} />
+        {/* Com o remédio parado, nenhuma dose vale: a de antes já está no bloco da parada. */}
+        {parada ? null : (
+          <>
+            <Orientacao prescricoes={ficha.prescricoes} contexto={contexto} />
+            <Prescricoes ficha={ficha} contexto={contexto} alteracoes={alteracoes} />
+          </>
+        )}
         <FrascoAberto ficha={ficha} contexto={contexto} />
-        <Cadastro ficha={ficha} contexto={contexto} />
+        <DadosDoRemedio ficha={ficha} contexto={contexto} />
       </View>
       <View style={[estilo.blocos, coluna]}>
-        <Secao titulo="Movimentação do estoque" testID="remedio-ficha-movimentos">
+        <Guardado titulo="Entradas e saídas" apoio="O que entrou, o que saiu e quem registrou" testID="remedio-ficha-movimentos">
           <Movimentos remedio={ficha.id} contexto={contexto} />
-        </Secao>
-        <Secao titulo="Histórico de alterações">
+        </Guardado>
+        <Guardado titulo="Histórico de alterações" apoio="O que mudou, quando e por quem" testID="remedio-ficha-historico">
           <Historico consulta={alteracoes} contexto={contexto} />
-        </Secao>
+        </Guardado>
       </View>
     </View>
   );
@@ -208,27 +258,28 @@ function Secao({ titulo, testID, children }: { titulo: string; testID?: string; 
   );
 }
 
+function Guardado(props: { titulo: string; apoio: string; testID: string; children: ReactNode }) {
+  const [aberto, setAberto] = useState(false);
+  return <Recolhivel {...props} aberto={aberto} aoAlternar={() => setAberto(!aberto)} />;
+}
+
 function Saldo({ ficha, hoje }: { ficha: DadosDaFicha; hoje: string }) {
-  const roteador = useRouter();
-  const estoque = (modo: string) => () => roteador.push(`${rotaDaFicha(ficha.id)}/estoque?modo=${modo}`);
   return (
     <View style={estilo.secao}>
       <PrazoESaldo ficha={ficha} />
       <AConferir ficha={ficha} />
-      <View testID="remedio-ficha-horarios">
-        <Texto papel="menor" cor="texto-2">
-          Horários
-        </Texto>
-        {linhasDeHorario(ficha.prescricoes, hoje).map((linha) => (
-          <Texto key={linha} papel="base" forte>
-            {linha}
+      {paradaDe(ficha) ? null : (
+        <View testID="remedio-ficha-horarios">
+          <Texto papel="menor" cor="texto-2">
+            Horários
           </Texto>
-        ))}
-      </View>
-      <View style={estilo.botoes}>
-        <Botao rotulo="Contar estoque" aoTocar={estoque('contagem')} />
-        <Botao rotulo="Dar entrada" aoTocar={estoque('entrada')} />
-      </View>
+          {linhasDeHorario(ficha.prescricoes, hoje).map((linha) => (
+            <Texto key={linha} papel="base" forte>
+              {linha}
+            </Texto>
+          ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -346,8 +397,8 @@ function Prescricoes({ ficha, contexto, alteracoes }: { ficha: DadosDaFicha; con
     setAberta(true);
   };
   return (
-    <Secao titulo="Prescrição" testID="remedio-ficha-prescricoes">
-      {prescricoes.length === 0 ? <Texto papel="base">Nenhuma prescrição em vigor.</Texto> : null}
+    <Secao titulo="Dose e horários" testID="remedio-ficha-prescricoes">
+      {prescricoes.length === 0 ? <Texto papel="base">Nenhuma dose em vigor.</Texto> : null}
       {prescricoes.map((prescricao, indice) => (
         <UmaPrescricao
           key={prescricao.id}
@@ -360,7 +411,7 @@ function Prescricoes({ ficha, contexto, alteracoes }: { ficha: DadosDaFicha; con
       ))}
       {prescricoes.some(podeMudar) ? (
         <Botao
-          rotulo="Adicionar outra prescrição"
+          rotulo="Cadastrar outra dose e horários"
           aoTocar={() => roteador.push(`${rotaDaFicha(ficha.id)}/prescricao?modo=nova`)}
           testID="remedio-ficha-outra"
         />
@@ -396,8 +447,8 @@ function UmaPrescricao({ prescricao, contexto, unica, separada, aoVoltar }: UmaP
       <Ficha pares={paresDaPrescricao(prescricao, contexto)} />
       {aoVoltar ? (
         <Botao
-          rotulo="Voltar à prescrição anterior"
-          nomeAcessivel={unica ? undefined : `Voltar à prescrição anterior: ${rotuloDe(prescricao, contexto.unidade, contexto.hoje)}`}
+          rotulo="Voltar à dose e horários de antes"
+          nomeAcessivel={unica ? undefined : `Voltar à dose e horários de antes: ${rotuloDe(prescricao, contexto.unidade, contexto.hoje)}`}
           aoTocar={aoVoltar}
           testID="remedio-ficha-voltar"
         />
@@ -450,11 +501,10 @@ function Vencimento({ dia, hoje }: { dia: string | null; hoje: string }) {
   );
 }
 
-function Cadastro({ ficha, contexto }: { ficha: DadosDaFicha; contexto: Contexto }) {
-  const roteador = useRouter();
+function DadosDoRemedio({ ficha, contexto }: { ficha: DadosDaFicha; contexto: Contexto }) {
   const local = ficha.ultimo_local;
   const pares: ParFicha[] = [
-    { rotulo: 'Via', valor: VIAS[ficha.via] },
+    { rotulo: 'Como é dado', valor: VIAS[ficha.via] },
     {
       rotulo: 'Último local',
       valor:
@@ -473,9 +523,8 @@ function Cadastro({ ficha, contexto }: { ficha: DadosDaFicha; contexto: Contexto
     },
   ];
   return (
-    <Secao titulo="Cadastro" testID="remedio-ficha-cadastro">
+    <Secao titulo="Dados do remédio" testID="remedio-ficha-cadastro">
       <Ficha pares={pares} />
-      <Botao rotulo="Alterar cadastro" aoTocar={() => roteador.push(`${rotaDaFicha(ficha.id)}/cadastro`)} />
     </Secao>
   );
 }
@@ -494,15 +543,15 @@ function FolhaDaVolta({ prescricao, alteracoes, contexto, aberta, aoFechar }: Fo
   const { motivo, erro, falha, enviando, escrever, enviar } = usarVolta(prescricao, contexto, aberta, aoFechar, () => campo.current?.focus());
   // Lida a cada desenho: o histórico pode chegar com a folha já aberta.
   const trocas = previaDaVolta(prescricao, alteracoes.data?.itens ?? [], contexto);
-  const deAgora = <Texto papel="base">{`Prescrição de agora: ${rotuloDe(prescricao, contexto.unidade, contexto.hoje)}`}</Texto>;
+  const deAgora = <Texto papel="base">{`Dose e horários de agora: ${rotuloDe(prescricao, contexto.unidade, contexto.hoje)}`}</Texto>;
   if (!trocas || trocas.length === 0) {
     return (
-      <Folha aberta={aberta} titulo="Voltar à prescrição anterior" aoFechar={aoFechar}>
+      <Folha aberta={aberta} titulo="Voltar à dose e horários de antes" aoFechar={aoFechar}>
         <View style={estilo.formulario}>
           {deAgora}
           {trocas ? (
             <Texto papel="base">
-              O histórico não mostra diferença entre as duas prescrições. Se algo precisa mudar, use Alterar prescrição.
+              O histórico não mostra diferença entre as duas. Se algo precisa mudar, use Mudar dose ou horário.
             </Texto>
           ) : (
             <SemPrevia alteracoes={alteracoes} />
@@ -512,7 +561,7 @@ function FolhaDaVolta({ prescricao, alteracoes, contexto, aberta, aoFechar }: Fo
     );
   }
   return (
-    <Folha aberta={aberta} titulo="Voltar à prescrição anterior" aoFechar={aoFechar}>
+    <Folha aberta={aberta} titulo="Voltar à dose e horários de antes" aoFechar={aoFechar}>
       <View style={estilo.formulario} aria-busy={enviando}>
         {deAgora}
         <Trocas trocas={trocas} era="atual" agora="volta para" />
@@ -546,10 +595,10 @@ function SemPrevia({ alteracoes: { isFetching, refetch } }: { alteracoes: Altera
     <>
       <RegiaoViva>
         {isFetching ? (
-          <Texto papel="base">Buscando a prescrição anterior.</Texto>
+          <Texto papel="base">Buscando a dose e os horários de antes.</Texto>
         ) : (
-          <Aviso tipo="atraso" titulo="Não deu para ler a prescrição anterior">
-            Sem ela, o aplicativo não mostra para qual dose volta. Leia de novo, ou use Alterar prescrição.
+          <Aviso tipo="atraso" titulo="Não deu para ler a dose e os horários de antes">
+            Sem ela, o aplicativo não mostra para qual dose volta. Leia de novo, ou use Mudar dose ou horário.
           </Aviso>
         )}
       </RegiaoViva>
@@ -629,7 +678,7 @@ function usarVolta(prescricao: Prescricao, contexto: Contexto, aberta: boolean, 
     if (deixaDuvida(recusa)) semResposta.current = true;
     setFalha(nova);
     // Com a folha fechada, ninguém veria o aviso dela.
-    if (!visivel.current) mostraRecado(nova ? `${nova.titulo}. Confira a ficha.` : 'Não voltou à prescrição anterior. Confira o motivo.', 'atraso');
+    if (!visivel.current) mostraRecado(nova ? `${nova.titulo}. Confira a ficha.` : 'Não voltou à dose e horários de antes. Confira o motivo.', 'atraso');
   }
 
   return { motivo, erro, falha, enviando, escrever, enviar };
@@ -638,7 +687,7 @@ function usarVolta(prescricao: Prescricao, contexto: Contexto, aberta: boolean, 
 // O dia vem da resposta: a repetição depois da meia-noite pode devolver a volta gravada na véspera.
 function valeDesde(inicio: string, fuso: string): string {
   const hoje = diaEHora(new Date().toISOString(), fuso).dia;
-  return `A prescrição anterior vale a partir de ${inicio === somarDias(hoje, 1) ? 'amanhã' : diaEscrito(inicio, hoje)}`;
+  return `A dose e os horários de antes valem a partir de ${inicio === somarDias(hoje, 1) ? 'amanhã' : diaEscrito(inicio, hoje)}`;
 }
 
 function erroDoMotivo(motivo: string): string | undefined {
@@ -655,26 +704,26 @@ function falhaDaVolta(erro: unknown, semResposta: boolean): Falha {
   const { status, codigo, detalhe } = erro as FalhaDaApi;
   if (codigo === 'prescricao_desatualizada') {
     return semResposta
-      ? { titulo: 'Esta prescrição já foi trocada', frase: 'Pode ter sido a sua tentativa anterior. Confira a ficha.', definitiva: true }
-      : { titulo: 'Outra pessoa já alterou esta prescrição', frase: 'A volta não foi feita. Confira a ficha antes de tentar outra vez.', definitiva: true };
+      ? { titulo: 'Esta dose já foi trocada', frase: 'Pode ter sido a sua tentativa anterior. Confira a ficha.', definitiva: true }
+      : { titulo: 'Outra pessoa já mudou esta dose', frase: 'A volta não foi feita. Confira a ficha antes de tentar outra vez.', definitiva: true };
   }
   if (status === 403) {
-    return { titulo: 'Só o responsável pode voltar', frase: 'A prescrição continua como estava.', definitiva: true };
+    return { titulo: 'Só o responsável pode voltar', frase: 'A dose e os horários continuam como estavam.', definitiva: true };
   }
   if (status === 422 && detalhe === 'prescricao') {
-    return { titulo: 'Não há prescrição anterior', frase: 'A prescrição continua como estava.', definitiva: true };
+    return { titulo: 'Não há dose nem horário de antes', frase: 'A dose e os horários continuam como estavam.', definitiva: true };
   }
   if (status === 422 && detalhe === 'fim') {
     return {
-      titulo: 'A prescrição anterior não vale depois de hoje',
-      frase: 'Para usar a mesma dose, toque em Alterar prescrição e informe outra data de fim.',
+      titulo: 'A dose de antes não vale depois de hoje',
+      frase: 'Para usar a mesma dose, toque em Mudar dose ou horário e informe outra data de fim.',
       definitiva: true,
     };
   }
   if (status === 404) {
-    return { titulo: 'Prescrição não encontrada', frase: 'Ela pode ter sido apagada. Confira a ficha.', definitiva: true };
+    return { titulo: 'Dose e horários não encontrados', frase: 'Ela pode ter sido apagada. Confira a ficha.', definitiva: true };
   }
-  return { titulo: 'Não voltou à prescrição anterior', frase: 'O motivo que você escreveu continua aqui. Tente de novo.' };
+  return { titulo: 'Não voltou à dose e horários de antes', frase: 'O motivo que você escreveu continua aqui. Tente de novo.' };
 }
 
 // A alteração que criou esta prescrição, lida ao contrário. Sem ela, `null`.
@@ -707,7 +756,7 @@ function situacaoDaPrescricao(prescricao: Prescricao, contexto: Contexto): strin
   if (inicio > contexto.hoje && substituida_por !== null) return 'Trocada antes de começar';
   if (inicio > contexto.hoje) return `Começa em ${diaEscrito(inicio, contexto.hoje)}`;
   if (substituida_por === null) return null;
-  return fim ? `Trocada. Vale até ${diaEscrito(fim, contexto.hoje)}` : 'Trocada por outra prescrição';
+  return fim ? `Trocada. Vale até ${diaEscrito(fim, contexto.hoje)}` : 'Trocada por outra dose';
 }
 
 function paresDaPrescricao(prescricao: Prescricao, { unidade, hoje }: Contexto): ParFicha[] {
@@ -761,7 +810,7 @@ function linhasDeHorario(prescricoes: Prescricao[], hoje: string): string[] {
       const sempre = quandoDar(prescricao);
       return primeiro ? `Hoje, ${primeiro}. Depois, ${sempre}` : sempre.charAt(0).toUpperCase() + sempre.slice(1);
     });
-  return linhas.length > 0 ? [...new Set(linhas)] : ['Sem prescrição em vigor'];
+  return linhas.length > 0 ? [...new Set(linhas)] : ['Nenhuma dose em vigor'];
 }
 
 // Só se necessário não tem consumo por dia: o que resta se conta em doses.
@@ -773,7 +822,7 @@ function prazoDe({ dias_restantes: dias, doses_restantes: doses }: DadosDaFicha)
 
 export function saldoEscrito({ saldo, unidade }: DadosDaFicha): string {
   // Saiu mais do que entrou: falta uma entrada, ou o estoque nunca foi contado.
-  if (saldo.startsWith('-')) return `Saldo negativo de ${comUnidade(saldo.slice(1), unidade)}. Conte o estoque.`;
+  if (saldo.startsWith('-')) return `Saldo negativo de ${comUnidade(saldo.slice(1), unidade)}. Conte o que tem.`;
   return acabouDeTodo(saldo) ? 'Acabou' : `Saldo de ${comUnidade(saldo, unidade)}`;
 }
 
@@ -810,7 +859,15 @@ const estilo = StyleSheet.create({
     borderRadius: tokens.raio.item,
   },
   flexivel: { flex: 1, minWidth: 0 },
-  botoes: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.espaco[2] },
+  pergunta: { paddingBottom: tokens.espaco[2] },
+  tarefa: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.espaco[3],
+    minHeight: tokens.medida.alvoCampo,
+    paddingVertical: tokens.espaco[2],
+    borderTopWidth: 1,
+  },
   receita: { gap: tokens.espaco[1], borderLeftWidth: 4, paddingLeft: tokens.espaco[4], paddingVertical: tokens.espaco[1] },
   marca: { alignSelf: 'flex-start', paddingHorizontal: tokens.espaco[2], borderRadius: tokens.raio.item },
 });

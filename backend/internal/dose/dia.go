@@ -29,6 +29,14 @@ const (
 	ConferirAntes = "conferir_antes"
 )
 
+// Motivos de uma dose estar em ConferirAntes.
+const (
+	// PorParada diz que o remédio estava parado no horário da dose (RF-45).
+	PorParada = "parada"
+	// PorMudanca diz que chegou dose de antes da troca (RF-32) ou dada adiantada (RF-66).
+	PorMudanca = "mudanca"
+)
+
 // Relato é um registro de dose com o nome de quem gravou, resolveu e anulou.
 type Relato = repository.DoseRelatosDoDiaRow
 
@@ -48,14 +56,19 @@ type DoseDoDia struct {
 	Orientacao   string
 	PrevistaPara time.Time
 	Situacao     string
-	UltimoLocal  *UltimoLocal
+	// ConferirPor é PorParada ou PorMudanca em ConferirAntes, e vazio no resto. Com os
+	// dois motivos, vale PorParada.
+	ConferirPor string
+	UltimoLocal *UltimoLocal
 	// Registros são os ids de Relatos, na mesma ordem.
 	Registros []uuid.UUID
 	// Relatos vão do mais antigo para o mais novo, com os anulados.
 	Relatos []Relato
-	// conferir diz que dar esta dose pede conferência antes (RF-32). Vale também para a
+	// conferir diz que dar esta dose pede conferência antes (RF-32 e RF-45). Vale também para a
 	// recusada, que segue em Recusada e ainda aceita dose dada (RF-30).
 	conferir bool
+	// criada é a criação da prescrição: diz se uma parada alcançou a dose.
+	criada time.Time
 }
 
 // UltimaDose é a última dose dada do remédio, de qualquer dia.
@@ -88,44 +101,48 @@ func chaveDe(prescricao uuid.UUID, prevista time.Time) chave {
 }
 
 // DoDia lista em ordem de hora as doses que as prescrições geram no dia e as que
-// já têm relato, mesmo de prescrição que parou. `dia` é uma data civil do
-// paciente. Quem grava dose trava o remédio antes de chamar.
+// já têm relato, mesmo de prescrição que parou. A dose sem registro de remédio parado
+// fica fora (RF-40). `dia` é uma data civil do paciente. Quem grava dose trava o remédio
+// antes de chamar.
 func DoDia(ctx context.Context, tx pgx.Tx, m acesso.Membro, dia, agora time.Time) ([]DoseDoDia, error) {
+	return listarDia(ctx, tx, m, dia, agora, false)
+}
+
+// listarDia é DoDia. Com `comParadas`, a dose que a parada tirou da lista também vem, até
+// a hora da parada: é o que a ficha mostra.
+func listarDia(ctx context.Context, tx pgx.Tx, m acesso.Membro, dia, agora time.Time, comParadas bool) ([]DoseDoDia, error) {
 	q := repository.New(tx)
-	de, ate := limites(dia, m.Fuso)
 	// Os relatos vêm antes: assim a prescrição de cada um já existe na outra leitura.
 	relatos, err := relatosDoDia(ctx, tx, m, dia)
 	if err != nil {
 		return nil, err
 	}
-	porDose := map[chave][]Relato{}
-	conferir := map[uuid.UUID]bool{}
-	comRelato := []uuid.UUID{}
-	for _, r := range relatos {
-		if antigaDepoisDaTroca(r, dia, m.Fuso) {
-			conferir[*r.Registro.RemedioID] = true
-		}
-		prevista := r.Registro.PrevistaPara
-		if prevista == nil || prevista.Before(de) || !prevista.Before(ate) {
-			continue // só serve à conferência acima
-		}
-		k := chaveDe(*r.Registro.PrescricaoID, *prevista)
-		porDose[k] = append(porDose[k], r)
-		comRelato = append(comRelato, k.prescricao)
-	}
-
+	porDose, comRelato := agrupar(relatos, dia, m.Fuso)
 	linhas, err := q.DosePrescricoesDoDia(ctx, repository.DosePrescricoesDoDiaParams{PacienteID: m.Paciente, Dia: dia, ComRelato: comRelato})
 	if err != nil {
 		return nil, fmt.Errorf("ler as prescrições do dia: %w", err)
 	}
+	// As paradas vêm depois: a que entrar no meio da leitura já tira a dose.
+	pausas, err := paradasDoDia(ctx, q, m, dia, agora)
+	if err != nil {
+		return nil, err
+	}
+	mudou := map[uuid.UUID]bool{}
+	for _, r := range relatos {
+		if antigaDepoisDaTroca(r, dia, m.Fuso) || pausas.adiantada(r) {
+			mudou[*r.Registro.RemedioID] = true
+		}
+	}
+
 	doses := []DoseDoDia{}
 	for _, l := range linhas {
-		p, err := agenda.DeLinha(l.Prescricao)
+		previstas, err := prever(l.Prescricao, pausas, porDose, dia, m.Fuso, comParadas)
 		if err != nil {
 			return nil, err
 		}
-		for _, prevista := range horarios(p, l.Prescricao.ID, porDose, dia, m.Fuso) {
-			doses = append(doses, montar(l, prevista, porDose[chaveDe(l.Prescricao.ID, prevista)], conferir[l.Prescricao.RemedioID], agora))
+		for _, prevista := range previstas {
+			motivo := pausas.motivo(l.Prescricao.RemedioID, prevista, mudou)
+			doses = append(doses, montar(l, prevista, porDose[chaveDe(l.Prescricao.ID, prevista)], motivo, agora))
 		}
 	}
 	slices.SortFunc(doses, func(a, b DoseDoDia) int {
@@ -144,6 +161,23 @@ func DoDia(ctx context.Context, tx pgx.Tx, m acesso.Membro, dia, agora time.Time
 		doses[i].UltimoLocal = locais[doses[i].Remedio]
 	}
 	return doses, nil
+}
+
+// agrupar junta os relatos por dose do dia e lista as prescrições deles. O relato de
+// dose prevista para outro dia fica fora: ele só serve à conferência.
+func agrupar(relatos []Relato, dia time.Time, fuso *time.Location) (porDose map[chave][]Relato, prescricoes []uuid.UUID) {
+	de, ate := limites(dia, fuso)
+	porDose, prescricoes = map[chave][]Relato{}, []uuid.UUID{}
+	for _, r := range relatos {
+		prevista := r.Registro.PrevistaPara
+		if prevista == nil || prevista.Before(de) || !prevista.Before(ate) {
+			continue
+		}
+		k := chaveDe(*r.Registro.PrescricaoID, *prevista)
+		porDose[k] = append(porDose[k], r)
+		prescricoes = append(prescricoes, k.prescricao)
+	}
+	return porDose, prescricoes
 }
 
 func relatosDoDia(ctx context.Context, tx pgx.Tx, m acesso.Membro, dia time.Time) ([]Relato, error) {
@@ -200,6 +234,11 @@ func foiDada(r repository.Registro) bool {
 	return r.Resultado != nil && *r.Resultado == Dada && r.AnuladoEm == nil
 }
 
+// temRegistro diz se a dose tem relato válido, de qualquer resultado.
+func temRegistro(relatos []Relato) bool {
+	return slices.ContainsFunc(relatos, func(r Relato) bool { return r.Registro.AnuladoEm == nil })
+}
+
 // situacao decide a situação de uma dose a partir de todos os relatos dela, do
 // mais antigo para o mais novo. Uma dose dada vence qualquer recusa (RF-30).
 func situacao(relatos []Relato, prevista time.Time, conferir bool, agora time.Time) string {
@@ -250,6 +289,23 @@ func antigaDepoisDaTroca(r Relato, dia time.Time, fuso *time.Location) bool {
 	return ultimo != nil && dia.After(*ultimo) && diaDaDose.After(*ultimo)
 }
 
+// prever lista os horários da prescrição que entram na leitura de listarDia.
+func prever(p repository.Prescricao, pausas paradas, porDose map[chave][]Relato, dia time.Time, fuso *time.Location, comParadas bool) ([]time.Time, error) {
+	regra, err := agenda.DeLinha(p)
+	if err != nil {
+		return nil, err
+	}
+	if comParadas && p.ParadaID != nil {
+		regra.EncerradaEm = nil // o corte passa a ser pela hora, em depoisDaParada
+	}
+	return slices.DeleteFunc(horarios(regra, p.ID, porDose, dia, fuso), func(prevista time.Time) bool {
+		if comParadas {
+			return depoisDaParada(p, prevista)
+		}
+		return pausas.tira(p, porDose[chaveDe(p.ID, prevista)])
+	}), nil
+}
+
 // horarios junta os que a prescrição gera no dia com os que só existem nos
 // relatos. Destes, sai o que só tem relato anulado: a prescrição parou, e a dose
 // não volta a pendente.
@@ -257,25 +313,28 @@ func horarios(p agenda.Prescricao, id uuid.UUID, porDose map[chave][]Relato, dia
 	todos := agenda.DosesDoDia(p, dia, fuso)
 	for k, relatos := range porDose {
 		prevista := time.UnixMicro(k.prevista)
-		valido := slices.ContainsFunc(relatos, func(r Relato) bool { return r.Registro.AnuladoEm == nil })
-		if k.prescricao == id && valido && !slices.ContainsFunc(todos, prevista.Equal) {
+		if k.prescricao == id && temRegistro(relatos) && !slices.ContainsFunc(todos, prevista.Equal) {
 			todos = append(todos, prevista)
 		}
 	}
 	return todos
 }
 
-func montar(l repository.DosePrescricoesDoDiaRow, prevista time.Time, relatos []Relato, conferir bool, agora time.Time) DoseDoDia {
+func montar(l repository.DosePrescricoesDoDiaRow, prevista time.Time, relatos []Relato, conferirPor string, agora time.Time) DoseDoDia {
 	p := l.Prescricao
 	d := DoseDoDia{
 		Prescricao: p.ID, Remedio: p.RemedioID, RemedioNome: l.RemedioNome, Unidade: l.Unidade, Via: l.Via,
 		Tipo: agenda.Tipo(p.Tipo), Quantidade: p.Quantidade, Orientacao: p.Orientacao, PrevistaPara: prevista.UTC(),
-		Situacao: situacao(relatos, prevista, conferir, agora), Registros: make([]uuid.UUID, 0, len(relatos)), Relatos: relatos,
+		Situacao: situacao(relatos, prevista, conferirPor != "", agora), Registros: make([]uuid.UUID, 0, len(relatos)), Relatos: relatos,
+		criada: p.CriadaEm,
 	}
 	for _, r := range relatos {
 		d.Registros = append(d.Registros, r.Registro.ID)
 	}
-	d.conferir = conferir && d.Situacao != Dada
+	d.conferir = conferirPor != "" && d.Situacao != Dada
+	if d.Situacao == ConferirAntes {
+		d.ConferirPor = conferirPor
+	}
 	return d
 }
 

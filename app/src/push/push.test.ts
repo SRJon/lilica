@@ -778,7 +778,7 @@ describe('toque', () => {
     const tipos = rotasDoBackend();
     const caminhos = caminhosDasTelas();
 
-    expect(tipos).toHaveLength(12);
+    expect(tipos).toHaveLength(15);
     for (const tipo of tipos) {
       const rota = m.abrir.ROTAS_DO_AVISO.get(tipo);
       expect(rota).toBeDefined();

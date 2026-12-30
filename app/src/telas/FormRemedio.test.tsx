@@ -1,4 +1,4 @@
-import { AccessibilityInfo, BackHandler, Platform } from 'react-native';
+import { AccessibilityInfo, BackHandler, Platform, TextInput } from 'react-native';
 import { useLayoutEffect } from 'react';
 import * as rn from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -79,6 +79,8 @@ const gotas = { ...comprimidos, nome: 'Dipirona gotas', unidade: 'gota' as const
 let cliente: QueryClient;
 let catalogo: () => Promise<{ itens: object[] }>;
 let gravar: jest.Mock;
+// A lista de remédios do paciente, com os parados.
+let listar: () => Promise<object>;
 const aoSalvar = jest.fn();
 
 beforeEach(() => {
@@ -91,9 +93,12 @@ beforeEach(() => {
   catalogo = async () => ({ itens: [LOSARTANA] });
   // O servidor devolve o que recebeu.
   gravar = jest.fn(async (_metodo: string, _rota: string, corpo: object) => ({ ...corpo, id: 'rem/9' }));
-  mockPedir.mockReset().mockImplementation((metodo: string, rota: string, corpo: object) =>
-    metodo !== 'GET' ? gravar(metodo, rota, corpo) : rota === PACIENTE ? { alergias: 'Dipirona' } : catalogo(),
-  );
+  listar = async () => ({ itens: [], parados: [] });
+  mockPedir.mockReset().mockImplementation((metodo: string, rota: string, corpo: object) => {
+    if (metodo !== 'GET') return gravar(metodo, rota, corpo);
+    if (rota === PACIENTE) return { alergias: 'Dipirona' };
+    return rota === ROTA ? listar() : catalogo();
+  });
 });
 
 afterEach(() => {
@@ -126,9 +131,10 @@ async function procurar(): Promise<void> {
 const salvar = () => rn.fireEvent.press(rn.screen.getByTestId('remedio-form-acao'));
 const receita = () => rn.fireEvent.press(rn.screen.getByRole('checkbox', { name: 'Exige receita' }));
 const valor = (campo: string) => rn.screen.getByLabelText(campo).props.value;
-const buscas = () => mockPedir.mock.calls.filter(([metodo, rota]) => metodo === 'GET' && rota !== PACIENTE).map(([, rota]) => rota);
+const buscas = () => mockPedir.mock.calls.filter(([metodo, rota]) => metodo === 'GET' && rota !== PACIENTE && rota !== ROTA).map(([, rota]) => rota);
 const corpo = (vez = 0) => gravar.mock.calls[vez][2];
 const PRAZO = 'Avisar a compra com quantos dias';
+const MAIS = 'Mais opções. Receita, validade depois de aberto e aviso de compra';
 const EM_COMPRIMIDOS = 'Quanto vem na embalagem, em comprimidos';
 
 async function escolher(campo: string, opcao: string): Promise<void> {
@@ -138,7 +144,7 @@ async function escolher(campo: string, opcao: string): Promise<void> {
 async function preencher(): Promise<void> {
   await escrever('Nome', 'Losartana 50 mg');
   await escolher('Unidade', 'Comprimido');
-  await escolher('Via', 'Boca');
+  await escolher('Como é dado', 'Boca');
   await escrever(EM_COMPRIMIDOS, '30');
 }
 function envioPreso() {
@@ -222,7 +228,7 @@ describe('gotas', () => {
     await montar();
     await escrever('Nome', 'Dipirona');
     await escolher('Unidade', 'Gota');
-    await escolher('Via', 'Boca');
+    await escolher('Como é dado', 'Boca');
     await escrever('Volume do frasco, em ml', '999999999');
     await salvar();
     expect(rn.screen.getByText(/^Escreva quantas gotas tem 1 ml/)).toBeTruthy();
@@ -245,7 +251,7 @@ describe('gotas', () => {
     await montar();
     await escrever('Nome', 'Dipirona');
     await escolher('Unidade', 'Gota');
-    await escolher('Via', 'Boca');
+    await escolher('Como é dado', 'Boca');
     expect(valor('Gotas por ml')).toBe('');
     expect(rn.screen.getByText(/^Copie da bula/)).toBeTruthy();
     await escrever('Volume do frasco, em ml', '20');
@@ -281,9 +287,9 @@ describe('gotas', () => {
     ['500000000', '2', /grande demais/],
   ])('gotas: total de %s por %s vira erro no campo', async (ml, porMl, frase) => {
     await montar({ remedio: gotas });
-    await escrever('Motivo', 'Frasco novo');
     await escrever('Volume do frasco, em ml', ml);
     await escrever('Gotas por ml', porMl);
+    await escrever('Motivo', 'Frasco novo');
     await salvar();
     expect(rn.screen.getByText(frase)).toBeTruthy();
     expect(gravar).not.toHaveBeenCalled();
@@ -293,7 +299,7 @@ describe('gotas', () => {
     await montar({ remedio: gotas });
     expect(valor('Volume do frasco, em ml')).toBe('');
     expect(rn.screen.getByText(/^O frasco rende 400 gotas\. Para mudar/)).toBeTruthy();
-    await escrever('Motivo', 'Nome errado');
+    await escrever('Nome', 'Dipirona 500 mg/ml');
     await salvar();
     expect(corpo().rendimento).toBe('400');
   });
@@ -303,8 +309,8 @@ describe('gotas', () => {
     ['Gotas por ml', /^Escreva o volume do frasco/],
   ])('gotas: na alteração, só %s não vale', async (campo, frase) => {
     await montar({ remedio: gotas });
-    await escrever('Motivo', 'Frasco novo');
     await escrever(campo, '10');
+    await escrever('Motivo', 'Frasco novo');
     await salvar();
     expect(rn.screen.getByText(frase)).toBeTruthy();
     expect(gravar).not.toHaveBeenCalled();
@@ -314,6 +320,7 @@ describe('gotas', () => {
 describe('prazo', () => {
   it('prazo: 10 dias sem receita, 20 com receita', async () => {
     await montar();
+    await tocar(MAIS);
     expect(valor(PRAZO)).toBe('10');
     await receita();
     expect(valor(PRAZO)).toBe('20');
@@ -324,6 +331,7 @@ describe('prazo', () => {
 
   it('prazo: o que a pessoa escreveu não muda com a caixa', async () => {
     await montar();
+    await tocar(MAIS);
     await escrever(PRAZO, '15');
     await receita();
     expect(valor(PRAZO)).toBe('15');
@@ -346,6 +354,7 @@ describe('prazo', () => {
     ['Avisar com quantas doses restantes', '-1'],
   ])('prazo: %s com "%s" não salva', async (campo, texto) => {
     await montar();
+    await tocar(MAIS);
     await preencher();
     await escrever(campo, texto);
     await salvar();
@@ -359,6 +368,7 @@ describe('envio', () => {
     const invalidar = jest.spyOn(cliente, 'invalidateQueries');
     await montar();
     await preencher();
+    await tocar(MAIS);
     await escrever('Validade depois de aberto, em dias', '28');
     await escrever('Avisar com quantas doses restantes', '0');
     await salvar();
@@ -391,11 +401,12 @@ describe('envio', () => {
     expect(mockRoteador.replace).toHaveBeenCalledWith('/remedios/rem%2F9');
   });
 
-  it('motivo: alterar um remédio pede motivo', async () => {
+  it('motivo: outra mudança pede motivo', async () => {
     await montar({ remedio: comprimidos });
-    expect(rn.screen.getByText('Alterar remédio')).toBeTruthy();
+    expect(rn.screen.getByText('Corrigir nome ou dados')).toBeTruthy();
+    await escrever(EM_COMPRIMIDOS, '60');
     await salvar();
-    expect(rn.screen.getByText('Escreva o motivo da alteração.')).toBeTruthy();
+    expect(rn.screen.getByText('Escreva o motivo da mudança.')).toBeTruthy();
     expect(gravar).not.toHaveBeenCalled();
 
     await escrever('Motivo', 'á'.repeat(501));
@@ -403,7 +414,6 @@ describe('envio', () => {
     expect(gravar).not.toHaveBeenCalled();
 
     await escrever('Motivo', ' A caixa nova vem com 60 ');
-    await escrever(EM_COMPRIMIDOS, '60');
     await salvar();
     expect(gravar).toHaveBeenCalledWith('PUT', `${ROTA}/rem%2F1`, {
       motivo: 'A caixa nova vem com 60',
@@ -419,6 +429,69 @@ describe('envio', () => {
     expect(rn.screen.getByText('Remédio alterado')).toBeTruthy();
   });
 
+  it('motivo: só o nome não pede, e o corpo vai sem ele', async () => {
+    await montar({ remedio: comprimidos });
+    await escrever('Nome', 'Losartana 100 mg');
+    expect(rn.screen.queryByLabelText('Motivo')).toBeNull();
+    // Mudou outro dado e desfez: volta a não pedir, e o motivo escrito não vai.
+    await escrever(EM_COMPRIMIDOS, '60');
+    await escrever('Motivo', 'Engano');
+    await escrever(EM_COMPRIMIDOS, '30');
+    expect(rn.screen.queryByLabelText('Motivo')).toBeNull();
+    await salvar();
+    expect(corpo()).toMatchObject({ nome: 'Losartana 100 mg', rendimento: '30' });
+    expect(corpo()).not.toHaveProperty('motivo');
+    expect(aoSalvar).toHaveBeenCalledTimes(1);
+  });
+
+  it('nada mudou: diz isso e não envia', async () => {
+    await montar({ remedio: comprimidos });
+    await salvar();
+    expect(rn.screen.getByText('Nada mudou')).toBeTruthy();
+    expect(gravar).not.toHaveBeenCalled();
+  });
+
+  it('outra pessoa mudou outro dado: não pede motivo, e o nome escrito continua à vista', async () => {
+    gravar.mockRejectedValueOnce(new FalhaDaApi(422, 'entrada_invalida', 'motivo'));
+    await montar({ remedio: comprimidos });
+    await escrever('Nome', 'Losartana 100 mg');
+    await salvar();
+    expect(rn.screen.getByText('Outra pessoa mudou este remédio')).toBeTruthy();
+    expect(rn.screen.getByText(/Se o nome ainda não for “Losartana 100 mg”/)).toBeTruthy();
+    expect(valor('Nome')).toBe('Losartana 100 mg');
+    expect(rn.screen.queryByLabelText('Motivo')).toBeNull();
+    expect(aoSalvar).not.toHaveBeenCalled();
+  });
+
+  it('mais opções: nasce recolhido no cadastro novo, e a alteração mostra tudo', async () => {
+    const tela = await montar();
+    expect(rn.screen.queryByLabelText(PRAZO)).toBeNull();
+    await tocar(MAIS);
+    expect(valor(PRAZO)).toBe('10');
+    await tela.unmount();
+    await montar({ remedio: comprimidos });
+    expect(valor(PRAZO)).toBe('20');
+    expect(rn.screen.queryByRole('button', { name: MAIS })).toBeNull();
+  });
+
+  it.each(['na tela', 'do servidor'])('mais opções: erro %s em campo recolhido abre o grupo e leva o foco', async (origem) => {
+    const focar = jest.fn();
+    await montar();
+    await preencher();
+    await tocar(MAIS);
+    if (origem === 'na tela') await escrever(PRAZO, '0');
+    else gravar.mockRejectedValueOnce(new FalhaDaApi(422, 'entrada_invalida', 'prazo_aviso_dias'));
+    await tocar(MAIS);
+    expect(rn.screen.queryByLabelText(PRAZO)).toBeNull();
+    const original = TextInput.prototype.focus;
+    TextInput.prototype.focus = focar;
+    await salvar();
+    TextInput.prototype.focus = original;
+    expect(rn.screen.getByLabelText(PRAZO)).toBeTruthy();
+    expect(rn.screen.getByText(origem === 'na tela' ? /^Escreva um número inteiro/ : /^O servidor não aceitou este valor/)).toBeTruthy();
+    expect(focar).toHaveBeenCalledTimes(1);
+  });
+
   it('motivo: o cadastro novo não pede', async () => {
     await montar();
     expect(rn.screen.queryByLabelText('Motivo')).toBeNull();
@@ -432,7 +505,7 @@ describe('envio', () => {
     await escrever('Motivo', 'Unidade errada');
     await salvar();
     expect(
-      rn.screen.getByText('Este remédio já tem prescrição ou movimento de estoque nesta unidade. Para usar outra, cadastre outro remédio.'),
+      rn.screen.getByText('Este remédio já tem dose cadastrada ou movimento de estoque nesta unidade. Para usar outra, cadastre outro remédio.'),
     ).toBeTruthy();
     expect(aoSalvar).not.toHaveBeenCalled();
   });
@@ -450,7 +523,7 @@ describe('envio', () => {
     await montar();
     levar.mockClear();
     await salvar();
-    for (const frase of ['Escreva o nome do remédio.', 'Escolha a unidade.', 'Escolha a via.']) {
+    for (const frase of ['Escreva o nome do remédio.', 'Escolha a unidade.', 'Escolha como o remédio é dado.']) {
       expect(rn.screen.getByText(frase)).toBeTruthy();
     }
     expect(gravar).not.toHaveBeenCalled();
@@ -625,8 +698,153 @@ describe('alergias', () => {
   it('aparecem no cadastro e na alteração, e não impedem de salvar', async () => {
     await montar({ remedio: { ...comprimidos, nome: 'Dipirona 500 mg' } });
     expect(await rn.screen.findByText('Alergias: Dipirona')).toBeTruthy();
-    await escrever('Motivo', 'Nova caixa');
+    await escrever('Nome', 'Dipirona 1 g');
     await salvar();
     expect(gravar).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('cadastro com remédio parado', () => {
+  const parada = (id: string, nome: string, parado_em: string, autor: string) => ({
+    id: `rem/${id}`,
+    nome,
+    parada: { id: `pa-${id}`, autor: { id: autor.toLowerCase(), nome: autor }, parado_em, motivo: 'O tratamento acabou', desfazer_ate: '2026-12-31T13:05:00Z' },
+  });
+  const ANA = parada('p1', 'Losartana 50 mg', '2026-12-30T13:05:00Z', 'Ana');
+  const FRASE = 'Parou de ser usado às 10h05, por Ana.';
+  const AVISO = 'remedio-form-parado';
+
+  beforeEach(() => {
+    jest.setSystemTime(new Date('2026-12-30T15:00:00Z'));
+    listar = async () => ({ itens: [], parados: [ANA] });
+  });
+
+  it('aviso: nome igual ao de um parado mostra o título, quando parou e quem parou', async () => {
+    await montar();
+    await escrever('Nome', 'Losartana 50 mg');
+    await rn.screen.findByTestId(AVISO);
+    expect(rn.screen.getByText('Este remédio está parado.')).toBeTruthy();
+    expect(rn.screen.getByText(FRASE)).toBeTruthy();
+    expect(rn.screen.getByRole('button', { name: 'Voltar a usar' })).toBeTruthy();
+    expect(rn.screen.getByRole('button', { name: 'Cadastrar outro' })).toBeTruthy();
+  });
+
+  it.each(['  losartana 50 mg ', 'LOSARTANA   50 MG', 'Losartána 50 mg'])('aviso: %j vale como igual, sem diferença de caixa, acento ou espaço', async (nome) => {
+    await montar();
+    await escrever('Nome', nome);
+    await rn.screen.findByTestId(AVISO);
+  });
+
+  it('aviso: nome diferente de parado não mostra o aviso', async () => {
+    await montar();
+    await escrever('Nome', 'Losartana 100 mg');
+    await procurar();
+    expect(rn.screen.queryByTestId(AVISO)).toBeNull();
+  });
+
+  it('aviso: dois parados com o mesmo nome mostram o que parou por último', async () => {
+    listar = async () => ({
+      itens: [],
+      parados: [parada('p0', 'Losartana 50 mg', '2026-12-30T12:00:00Z', 'Bia'), ANA],
+    });
+    await montar();
+    await escrever('Nome', 'Losartana 50 mg');
+    await rn.screen.findByTestId(AVISO);
+    expect(rn.screen.getByText(FRASE)).toBeTruthy();
+    expect(rn.screen.queryByText(/por Bia/)).toBeNull();
+  });
+
+  it('voltar a usar: com só o nome preenchido, abre a ficha sem perguntar', async () => {
+    await montar();
+    await escrever('Nome', 'Losartana 50 mg');
+    await rn.screen.findByTestId(AVISO);
+    await tocar('Voltar a usar');
+    expect(mockRoteador.replace).toHaveBeenCalledWith('/remedios/rem%2Fp1');
+    expect(rn.screen.queryByText('O que você preencheu não foi salvo.')).toBeNull();
+  });
+
+  it('voltar a usar: com outro campo preenchido, pergunta antes de sair', async () => {
+    await montar();
+    await escrever('Nome', 'Losartana 50 mg');
+    await escolher('Unidade', 'Comprimido');
+    await rn.screen.findByTestId(AVISO);
+    await tocar('Voltar a usar');
+    expect(rn.screen.getByText('O que você preencheu não foi salvo.')).toBeTruthy();
+    expect(mockRoteador.replace).not.toHaveBeenCalled();
+    await tocar('Sair sem salvar');
+    expect(mockRoteador.replace).toHaveBeenCalledWith('/remedios/rem%2Fp1');
+  });
+
+  it('cadastrar outro: fecha o aviso, e o salvar depois dele envia', async () => {
+    await montar();
+    await preencher();
+    await rn.screen.findByTestId(AVISO);
+    await tocar('Cadastrar outro');
+    expect(rn.screen.queryByTestId(AVISO)).toBeNull();
+    await salvar();
+    expect(gravar).toHaveBeenCalledTimes(1);
+    expect(corpo().nome).toBe('Losartana 50 mg');
+  });
+
+  it('cadastrar outro: o foco volta ao campo Nome, e o salvar com o aviso aberto leva a ele', async () => {
+    await montar();
+    await escrever('Nome', 'Losartana 50 mg');
+    await rn.screen.findByTestId(AVISO);
+    const focar = jest.fn();
+    const original = TextInput.prototype.focus;
+    TextInput.prototype.focus = focar;
+    await salvar();
+    expect(focar).toHaveBeenCalledTimes(1);
+    expect(gravar).not.toHaveBeenCalled();
+    await tocar('Cadastrar outro');
+    TextInput.prototype.focus = original;
+    expect(focar).toHaveBeenCalledTimes(2);
+    expect(rn.screen.queryByTestId(AVISO)).toBeNull();
+  });
+
+  it('cadastrar outro: outro nome que também está parado avisa de novo', async () => {
+    listar = async () => ({ itens: [], parados: [ANA, parada('p2', 'Enalapril 10 mg', '2026-12-30T13:05:00Z', 'Bia')] });
+    await montar();
+    await escrever('Nome', 'Losartana 50 mg');
+    await rn.screen.findByTestId(AVISO);
+    await tocar('Cadastrar outro');
+    await escrever('Nome', 'Enalapril 10 mg');
+    await rn.screen.findByTestId(AVISO);
+    expect(rn.screen.getByText('Parou de ser usado às 10h05, por Bia.')).toBeTruthy();
+  });
+
+  it('salvar com o aviso aberto não envia, e o aviso continua', async () => {
+    await montar();
+    await preencher();
+    await rn.screen.findByTestId(AVISO);
+    await salvar();
+    expect(gravar).not.toHaveBeenCalled();
+    expect(rn.screen.getByTestId(AVISO)).toBeTruthy();
+  });
+
+  it('catálogo: a lista aberta fica junto do aviso', async () => {
+    await montar();
+    await escrever('Nome', 'Losartana 50 mg');
+    await procurar();
+    expect(rn.screen.getByTestId(AVISO)).toBeTruthy();
+    expect(rn.screen.getByTestId('remedio-form-catalogo')).toBeTruthy();
+  });
+
+  it('consulta da lista falha: o cadastro segue sem aviso', async () => {
+    listar = async () => {
+      throw new SemRede();
+    };
+    await montar();
+    await preencher();
+    await procurar();
+    expect(rn.screen.queryByTestId(AVISO)).toBeNull();
+    await salvar();
+    expect(gravar).toHaveBeenCalledTimes(1);
+  });
+
+  it('alteração: o aviso não aparece, e o nome igual salva a correção', async () => {
+    await montar({ remedio: comprimidos });
+    await procurar();
+    expect(rn.screen.queryByTestId(AVISO)).toBeNull();
   });
 });

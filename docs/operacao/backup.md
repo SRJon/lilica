@@ -25,8 +25,10 @@ O servidor guarda só a chave pública. Quem invade o servidor não lê as cópi
 2. Guarde o arquivo `lilica-backup.chave` no gerenciador de senhas e numa mídia fora do computador.
 3. Copie a linha `public key` do arquivo, sem o prefixo. Grave o valor em `LILICA_BACKUP_CHAVE_PUBLICA`, no `.env` do servidor.
 4. Crie um bucket privado e uma credencial que só alcança esse bucket.
-5. Ligue o versionamento do bucket. A credencial do servidor apaga cópia vencida, e um invasor teria o mesmo poder.
-6. Crie no bucket uma regra que apaga versão antiga depois de 30 dias. Sem ela, a cópia vencida continua guardada.
+5. Impeça que a credencial do servidor apague cópia recente. Um invasor teria o mesmo poder que ela:
+   - o Cloudflare R2 não tem versionamento: crie uma trava (*bucket lock*) de 29 dias, um a menos que o prazo;
+   - em outro serviço, ligue o versionamento.
+6. Com versionamento, crie uma regra que apaga versão antiga depois de 30 dias. Sem ela, a cópia vencida continua guardada.
 7. Preencha as variáveis `LILICA_BACKUP_S3_*` no `.env` do servidor.
 8. Aplique a configuração:
 

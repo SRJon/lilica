@@ -10,14 +10,17 @@ import { Estado } from '../componentes/Estado';
 import { usarFoco } from '../componentes/foco';
 import { Folha } from '../componentes/Folha';
 import { Icone } from '../componentes/Icone';
+import { Recolhivel } from '../componentes/Recolhivel';
 import { normalizar } from '../componentes/Seletor';
 import { Tela } from '../componentes/Tela';
 import { Texto } from '../componentes/Texto';
 import { comUnidade } from '../formato/quantidade';
+import { diaEHora } from '../formato/tempo';
 import { usarLetraGrande } from '../tema/escala';
 import { usarTema } from '../tema/tema';
 import { tokens, type NomeCor } from '../tema/tokens';
 import { usarAgora } from './agora';
+import { paradosDe, quandoParou, type RemedioParado } from './parada';
 
 type Remedio = components['schemas']['Remedio'];
 type ListaDeRemedios = components['schemas']['ListaDeRemedios'];
@@ -33,9 +36,11 @@ export function Remedios() {
   // Sem esta consulta, a linha das compras não aparece. A lista não depende dela.
   const compras = usarReposicoes(paciente).data?.itens.length ?? 0;
   // Dose e entrada de outra pessoa alteram o saldo.
-  usarAgora(paciente, CONSULTAS);
+  const agora = usarAgora(paciente, CONSULTAS);
   const itens = remedios.data?.itens;
   const [escolhendo, setEscolhendo] = useState(false);
+  const [paradosAbertos, setParadosAbertos] = useState(false);
+  const hoje = diaEHora(agora, fuso).dia;
   const cadastrar = () => roteador.push('/remedios/novo');
 
   return (
@@ -45,20 +50,40 @@ export function Remedios() {
       // Sem remédio não há entrada a dar: a ação passa a ser o cadastro.
       acao={
         itens === undefined ? undefined : itens.length > 0 ? (
-          <Botao tipo="cheio" rotulo="Dar entrada" aoTocar={() => setEscolhendo(true)} testID="remedios-acao" />
+          <Botao tipo="cheio" rotulo="Chegou remédio" aoTocar={() => setEscolhendo(true)} testID="remedios-acao" />
         ) : (
           <Botao tipo="cheio" rotulo="Cadastrar remédio" aoTocar={cadastrar} testID="remedios-acao" />
         )
       }
     >
       <Estado consulta={remedios} fuso={fuso} vazio={{ quando: () => false, titulo: '', frase: '' }}>
-        {(lista: ListaDeRemedios) =>
-          lista.itens.length === 0 ? (
-            <View testID="remedios-vazio" style={estilo.vazio}>
-              <Texto papel="titulo" forte>
-                Nenhum remédio cadastrado
-              </Texto>
-              <Texto papel="base">Comece pelo remédio da próxima dose. Tenha a receita e a caixa por perto.</Texto>
+        {(lista: ListaDeRemedios) => {
+          const parados = paradosDe(lista);
+          // Parado sai da lista em uso e não entra na folha: o servidor já manda as duas listas separadas.
+          const grupo =
+            parados.length > 0 ? (
+              <GrupoDosParados
+                parados={parados}
+                fuso={fuso}
+                hoje={hoje}
+                aberto={paradosAbertos}
+                aoAlternar={() => setParadosAbertos(!paradosAbertos)}
+                aoTocar={(id) => roteador.push(`/remedios/${encodeURIComponent(id)}`)}
+              />
+            ) : null;
+          return lista.itens.length === 0 ? (
+            <View style={estilo.grupos}>
+              <View testID="remedios-vazio" style={estilo.vazio}>
+                <Texto papel="titulo" forte>
+                  {parados.length > 0 ? 'Nenhum remédio em uso' : 'Nenhum remédio cadastrado'}
+                </Texto>
+                <Texto papel="base">
+                  {parados.length > 0
+                    ? 'Os que pararam estão em Parados, logo abaixo.'
+                    : 'Comece pelo remédio da próxima dose. Tenha a receita e a caixa por perto.'}
+                </Texto>
+              </View>
+              {grupo}
             </View>
           ) : (
             // A ordem é do servidor: o menor prazo vem primeiro.
@@ -81,11 +106,12 @@ export function Remedios() {
                 </View>
               ))}
               <Botao rotulo="Cadastrar remédio" aoTocar={cadastrar} testID="remedios-cadastrar" />
+              {grupo}
             </View>
-          )
-        }
+          );
+        }}
       </Estado>
-      <Folha aberta={escolhendo} titulo="Dar entrada" aoFechar={() => setEscolhendo(false)}>
+      <Folha aberta={escolhendo} titulo="Chegou remédio" aoFechar={() => setEscolhendo(false)}>
         <EscolhaDoRemedio
           remedios={itens ?? []}
           aoEscolher={({ id }) => {
@@ -99,6 +125,67 @@ export function Remedios() {
         />
       </Folha>
     </Tela>
+  );
+}
+
+// Nasce fechado: parado é consulta, não lista de trabalho.
+function GrupoDosParados({
+  parados,
+  fuso,
+  hoje,
+  aberto,
+  aoAlternar,
+  aoTocar,
+}: {
+  parados: RemedioParado[];
+  fuso: string;
+  hoje: string;
+  aberto: boolean;
+  aoAlternar: () => void;
+  aoTocar: (id: string) => void;
+}) {
+  const quantos = parados.length;
+  return (
+    <Recolhivel
+      testID="remedios-parados"
+      titulo="Parados"
+      apoio={`${quantos} ${quantos === 1 ? 'remédio' : 'remédios'}`}
+      aberto={aberto}
+      aoAlternar={aoAlternar}
+    >
+      <View style={estilo.parados}>
+        {parados.map((remedio) => (
+          <LinhaDoParado key={remedio.id} remedio={remedio} quando={quandoParou(remedio.parada, { fuso, hoje })} aoTocar={() => aoTocar(remedio.id)} />
+        ))}
+      </View>
+    </Recolhivel>
+  );
+}
+
+function LinhaDoParado({ remedio, quando, aoTocar }: { remedio: RemedioParado; quando: string; aoTocar: () => void }) {
+  const { cores } = usarTema();
+  const foco = usarFoco();
+  const frase = `Parou de ser usado ${quando}, por ${remedio.parada.autor.nome}`;
+  return (
+    <Pressable
+      testID="remedios-item"
+      role="button"
+      aria-label={`${remedio.nome}. ${frase}`}
+      onPress={aoTocar}
+      onFocus={foco.onFocus}
+      onBlur={foco.onBlur}
+      style={[estilo.linha, { borderBottomColor: cores.linha }, foco.contorno]}
+    >
+      <View style={estilo.flexivel}>
+        <Texto papel="base" forte>
+          {remedio.nome}
+        </Texto>
+        <Texto papel="menor" cor="texto-2">
+          {frase}
+        </Texto>
+      </View>
+      <Icone nome="proximo" cor="texto-2" />
+    </Pressable>
   );
 }
 
@@ -233,7 +320,7 @@ export function prazoDe({ dias_restantes: dias, doses_restantes: doses }: Pick<R
 
 function situacaoDe({ saldo, unidade, baixo, dias_restantes, doses_restantes }: Remedio): string {
   // Saiu mais do que entrou: falta uma entrada, ou o estoque nunca foi contado.
-  if (saldo.startsWith('-')) return `Saldo negativo de ${comUnidade(saldo.slice(1), unidade)}. Conte o estoque.`;
+  if (saldo.startsWith('-')) return `Saldo negativo de ${comUnidade(saldo.slice(1), unidade)}. Conte o que tem.`;
   if (/^0(\.0+)?$/.test(saldo)) return 'Acabou';
   // Prazo zero com saldo é sobra menor que o consumo de um dia, ou que uma dose.
   const fim = dias_restantes === 0 ? 'Não chega a mais um dia' : doses_restantes === 0 ? 'Não chega a uma dose' : 'Está acabando';
@@ -251,6 +338,9 @@ const estilo = StyleSheet.create({
   },
   grupos: {
     gap: tokens.espaco[6],
+  },
+  parados: {
+    gap: tokens.espaco[2],
   },
   escolha: {
     gap: tokens.espaco[2],

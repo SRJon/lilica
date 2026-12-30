@@ -12,11 +12,12 @@ import (
 
 	"github.com/SRJon/lilica/backend/internal/acesso"
 	"github.com/SRJon/lilica/backend/internal/banco"
+	"github.com/SRJon/lilica/backend/internal/dose"
 	"github.com/SRJon/lilica/backend/internal/repository"
 	"github.com/SRJon/lilica/backend/internal/web"
 )
 
-// Rotas lista as rotas de cadastro, lista, ficha e alteração de remédio.
+// Rotas lista as rotas de cadastro, lista, ficha e alteração de remédio, e a de desfazer a parada.
 func Rotas(pool *pgxpool.Pool) []web.Rota {
 	const base = "/api/pacientes/{paciente}/remedios"
 	papeis := []string{"responsavel", "cuidadora"}
@@ -25,6 +26,7 @@ func Rotas(pool *pgxpool.Pool) []web.Rota {
 		{Metodo: http.MethodPost, Padrao: base, Papeis: papeis, Handler: postRemedio(pool)},
 		{Metodo: http.MethodGet, Padrao: base + "/{remedio}", Papeis: papeis, Handler: getFicha(pool)},
 		{Metodo: http.MethodPut, Padrao: base + "/{remedio}", Papeis: papeis, Handler: putRemedio(pool)},
+		{Metodo: http.MethodPost, Padrao: base + "/{remedio}/paradas/{parada}/desfazer", Papeis: papeis, Handler: postDesfazer(pool)},
 	}
 }
 
@@ -85,8 +87,10 @@ type item struct {
 	Baixo          bool            `json:"baixo"`
 }
 
+// lista é o esquema `ListaDeRemedios` do contrato. Itens são só os em uso.
 type lista struct {
-	Itens []item `json:"itens"`
+	Itens   []item          `json:"itens"`
+	Parados []remedioParado `json:"parados"`
 }
 
 // ficha é o esquema `FichaDoRemedio` do contrato.
@@ -97,6 +101,9 @@ type ficha struct {
 	Prescricoes     []prescricao    `json:"prescricoes"`
 	EmbalagemAberta *embalagem      `json:"embalagem_aberta"`
 	UltimoLocal     *ultimoLocal    `json:"ultimo_local"`
+	// Parada é nula no remédio em uso.
+	Parada      *paradaDaFicha  `json:"parada"`
+	SemRegistro []dose.DoseJSON `json:"sem_registro"`
 }
 
 // doseAConferir é o segundo relato que espera resposta. Ele não baixou o estoque.
@@ -146,13 +153,19 @@ type prescricao struct {
 	Autor               pessoa           `json:"autor"`
 }
 
-// prescricaoDe deixa `encerrada_em` nulo: a ficha só traz prescrição não encerrada.
+// prescricaoDe serve à prescrição em vigor e à que a parada encerrou. Só a segunda tem
+// `encerrada_em`.
 func prescricaoDe(l repository.RemedioPrescricoesRow) prescricao {
 	p := l.Prescricao
+	var encerrada *time.Time
+	if p.EncerradaEm != nil {
+		utc := p.EncerradaEm.UTC()
+		encerrada = &utc
+	}
 	return prescricao{
 		ID: p.ID, RemedioID: p.RemedioID, SerieID: p.SerieID, Tipo: p.Tipo, Quantidade: p.Quantidade,
 		Horarios: p.Horarios, HorariosPrimeiroDia: p.HorariosPrimeiroDia, DiasSemana: p.DiasSemana,
-		Inicio: p.Inicio.Format(time.DateOnly), Fim: data(p.Fim), SubstituidaPor: p.SubstituidaPor,
+		Inicio: p.Inicio.Format(time.DateOnly), Fim: data(p.Fim), EncerradaEm: encerrada, SubstituidaPor: p.SubstituidaPor,
 		IntervaloMinimoMin: p.IntervaloMinimoMin, MaximoDia: p.MaximoDia, Orientacao: p.Orientacao,
 		ReferenciaDia: p.ReferenciaDia, TemAnterior: l.TemAnterior, Autor: pessoa{ID: p.AutorID, Nome: l.AutorNome},
 	}
@@ -170,7 +183,11 @@ func getLista(pool *pgxpool.Pool) web.Handler {
 	return func(w http.ResponseWriter, r *http.Request) error {
 		var resposta lista
 		err := banco.EmTransacao(r.Context(), pool, func(tx pgx.Tx) (err error) {
-			resposta.Itens, err = listar(r.Context(), tx, acesso.Atual(r.Context()), time.Now())
+			membro := acesso.Atual(r.Context())
+			if resposta.Itens, err = listar(r.Context(), tx, membro, time.Now()); err != nil {
+				return err
+			}
+			resposta.Parados, err = listarParados(r.Context(), tx, membro)
 			return err
 		})
 		if err != nil {
@@ -235,6 +252,27 @@ func putRemedio(pool *pgxpool.Pool) web.Handler {
 		return responderFicha(w, r, pool, func(tx pgx.Tx, m acesso.Membro, agora time.Time) (repository.Remedio, int, error) {
 			alterado, err := alterar(r.Context(), tx, m, id, c, entrada.Motivo, agora)
 			return alterado, http.StatusOK, err
+		})
+	}
+}
+
+func postDesfazer(pool *pgxpool.Pool) web.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := uuid.Parse(r.PathValue("remedio"))
+		if err != nil {
+			return naoEncontrado()
+		}
+		daParada, err := uuid.Parse(r.PathValue("parada"))
+		if err != nil {
+			return naoEncontrado()
+		}
+		var entrada desfazerParada
+		if err := web.LerJSON(r, &entrada); err != nil {
+			return err
+		}
+		return responderFicha(w, r, pool, func(tx pgx.Tx, m acesso.Membro, _ time.Time) (repository.Remedio, int, error) {
+			desfeito, err := desfazer(r.Context(), tx, m, id, daParada, entrada.ConfirmaNome)
+			return desfeito, http.StatusOK, err
 		})
 	}
 }

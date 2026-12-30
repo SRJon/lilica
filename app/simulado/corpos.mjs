@@ -75,9 +75,9 @@ const MINIMO = { saldo_minimo_doses: ouNulo(inteiro(0)) };
 const HORARIOS = lista(HORARIO);
 const DIAS_DA_SEMANA = lista(inteiro(0, 6), 1);
 
-function prescricao(base, comHorario = {}) {
+function prescricao(base, comHorario = {}, comuns = {}) {
   const forma = (exigidos, opcionais) =>
-    objeto({ ...base, tipo: texto(1, 20), ...exigidos }, opcionais);
+    objeto({ ...base, tipo: texto(1, 20), ...exigidos }, { ...comuns, ...opcionais });
   return porOpcao('tipo', {
     fixa: forma(
       { quantidade: POSITIVA, horarios: HORARIOS, ...comHorario },
@@ -187,8 +187,10 @@ export const CORPOS = {
   }),
   convite: objeto({ papel: um('responsavel', 'cuidadora') }),
   remedioNovo: objeto({ id: ID, ...REMEDIO }, { ...VALIDADE, ...AVISO, ...MINIMO }),
-  remedioAlterado: objeto({ motivo: MOTIVO, ...REMEDIO, ...VALIDADE, ...AVISO, ...MINIMO }),
-  prescricaoNova: prescricao({ id: ID }),
+  remedioAlterado: objeto({ ...REMEDIO, ...VALIDADE, ...AVISO, ...MINIMO }, { motivo: texto(0, 500) }),
+  parada: objeto({ id: ID, motivo: MOTIVO }),
+  desfazer: objeto({}, { confirma_nome: LOGICO }),
+  prescricaoNova: prescricao({ id: ID }, {}, { parada: ID, confirma_nome: LOGICO }),
   prescricaoAlterada: (corpo) =>
     corpo.comecar_agora === true ? trocaDeHoje(corpo) : trocaDeAmanha(corpo),
   volta: objeto({ id: ID, motivo: MOTIVO }),

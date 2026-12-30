@@ -326,7 +326,7 @@ func TestEntradaInvalida(t *testing.T) {
 // RF-08
 func TestListaPorPrazo(t *testing.T) {
 	c := novoCenario(t)
-	if w := c.pedir(t, http.MethodGet, c.Responsavel, "", nil); strings.TrimSpace(w.Body.String()) != `{"itens":[]}` {
+	if w := c.pedir(t, http.MethodGet, c.Responsavel, "", nil); strings.TrimSpace(w.Body.String()) != `{"itens":[],"parados":[]}` {
 		t.Fatalf("lista vazia = %s", w.Body)
 	}
 	c.cadastrar(t, corpo{"nome": "A sem prescrição"})
@@ -453,6 +453,80 @@ func TestAlterarExigeMotivo(t *testing.T) {
 	}
 	if n, s := c.alteracoes(t, id), c.situacoes(t, id); n != 1 || len(s) != 0 {
 		t.Errorf("alterações = %d e reposições = %v, esperado só o cadastro", n, s)
+	}
+}
+
+// RF-34: a correção só do nome dispensa o motivo. O aplicativo já instalado manda o dele, e ele fica.
+func TestAlterarSoONome(t *testing.T) {
+	c := novoCenario(t)
+	const avisos = `SELECT count(*) FROM notificacoes WHERE tipo = 'prescricao_alterada' AND paciente_id = $1`
+	for nome, caso := range map[string]struct {
+		motivo   any
+		esperado string
+	}{
+		"ausente": {ausente, "correção do nome"},
+		"nulo":    {nil, "correção do nome"},
+		"vazio":   {"", "correção do nome"},
+		"espaços": {"  ", "correção do nome"},
+		"enviado": {"Nome errado na caixa", "Nome errado na caixa"},
+	} {
+		t.Run(nome, func(t *testing.T) {
+			id := c.cadastrar(t, corpo{"validade_aberto_dias": 28, "saldo_minimo_doses": 4, "rendimento": "60.5"})
+			// O mesmo rendimento, escrito de outro jeito, não é mudança.
+			b := alteracao().com(corpo{"motivo": caso.motivo, "nome": "Nome certo", "validade_aberto_dias": 28, "saldo_minimo_doses": 4, "rendimento": "60.500"})
+			antes := c.contarLinhas(t, avisos, c.Paciente)
+			f := lerFicha(t, c.pedir(t, http.MethodPut, c.Cuidadoras[0], "/"+id.String(), b), http.StatusOK)
+			if f.Nome != "Nome certo" {
+				t.Errorf("nome = %q", f.Nome)
+			}
+			var motivo, antigo, novo string
+			err := c.pool.QueryRow(t.Context(), `SELECT motivo, valor_antigo->>'nome', valor_novo->>'nome' FROM alteracoes
+				WHERE remedio_id = $1 AND valor_antigo IS NOT NULL`, id).Scan(&motivo, &antigo, &novo)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if motivo != caso.esperado || antigo != "Remédio fictício" || novo != "Nome certo" {
+				t.Errorf("motivo = %q, antigo = %q e novo = %q", motivo, antigo, novo)
+			}
+			if n := c.contarLinhas(t, avisos, c.Paciente); n != antes+1 {
+				t.Errorf("avisos = %d, esperado %d", n, antes+1)
+			}
+		})
+	}
+}
+
+// Cada campo além do nome continua exigindo motivo, sozinho ou junto do nome.
+func TestAlterarOutroCampoExigeMotivo(t *testing.T) {
+	c := novoCenario(t)
+	id := c.cadastrar(t, nil)
+	for campo, valor := range map[string]any{
+		"unidade": "ml", "via": "sublingual", "rendimento": "31", "validade_aberto_dias": 28,
+		"exige_receita": false, "prazo_aviso_dias": 21, "saldo_minimo_doses": 0,
+	} {
+		for _, nome := range []string{"Remédio fictício", "Nome novo"} {
+			b := alteracao().com(corpo{"motivo": ausente, "nome": nome, campo: valor})
+			conferirErro(t, c.pedir(t, http.MethodPut, c.Responsavel, "/"+id.String(), b), http.StatusUnprocessableEntity, "entrada_invalida", "motivo")
+		}
+	}
+	longo := alteracao().com(corpo{"motivo": strings.Repeat("a", 501), "nome": "Nome novo"})
+	conferirErro(t, c.pedir(t, http.MethodPut, c.Responsavel, "/"+id.String(), longo), http.StatusUnprocessableEntity, "entrada_invalida", "motivo")
+	if f := c.ficha(t, id); f.Nome != "Remédio fictício" || c.alteracoes(t, id) != 1 {
+		t.Errorf("o remédio mudou: %+v", f)
+	}
+}
+
+// A primeira tentativa gravou e a resposta se perdeu: repetir devolve a ficha, sem histórico em dobro.
+func TestRepetirCorrecaoDoNome(t *testing.T) {
+	c := novoCenario(t)
+	id := c.cadastrar(t, nil)
+	b := alteracao().com(corpo{"motivo": ausente, "nome": "Nome certo"})
+	for range 2 {
+		if f := lerFicha(t, c.pedir(t, http.MethodPut, c.Cuidadoras[0], "/"+id.String(), b), http.StatusOK); f.Nome != "Nome certo" {
+			t.Errorf("nome = %q", f.Nome)
+		}
+	}
+	if n := c.alteracoes(t, id); n != 2 {
+		t.Errorf("alterações = %d, esperado cadastro e correção", n)
 	}
 }
 
@@ -674,10 +748,23 @@ func TestFormaDoContrato(t *testing.T) {
 		}
 	}
 	conferir("ficha", f, `id nome unidade via rendimento validade_aberto_dias exige_receita prazo_aviso_dias
-		saldo_minimo_doses saldo dias_restantes doses_restantes baixo doses_a_conferir saldo_se_a_mais prescricoes embalagem_aberta ultimo_local`)
+		saldo_minimo_doses saldo dias_restantes doses_restantes baixo doses_a_conferir saldo_se_a_mais prescricoes embalagem_aberta ultimo_local
+		parada sem_registro`)
 	conferir("prescrição", f["prescricoes"].([]any)[0].(map[string]any), `id remedio_id serie_id tipo quantidade horarios
 		horarios_primeiro_dia dias_semana inicio fim encerrada_em substituida_por intervalo_minimo_min maximo_dia
 		orientacao referencia_dia tem_anterior autor`)
+	c.parar(t, id, c.Responsavel, haPouco(time.Hour))
+	var parado, l map[string]any
+	for caminho, destino := range map[string]*map[string]any{"/" + id.String(): &parado, "": &l} {
+		if err := json.Unmarshal(c.pedir(t, http.MethodGet, c.Responsavel, caminho, nil).Body.Bytes(), destino); err != nil {
+			t.Fatal(err)
+		}
+	}
+	conferir("parada", parado["parada"].(map[string]any), `id autor parado_em motivo desfazer_ate prescricoes`)
+	conferir("lista", l, `itens parados`)
+	item := l["parados"].([]any)[0].(map[string]any)
+	conferir("remédio parado", item, `id nome parada`)
+	conferir("resumo da parada", item["parada"].(map[string]any), `id autor parado_em motivo desfazer_ate`)
 	if f["saldo"] != "0" || f["rendimento"] != "30" {
 		t.Errorf("saldo = %v e rendimento = %v, esperado texto", f["saldo"], f["rendimento"])
 	}

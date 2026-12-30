@@ -309,7 +309,7 @@ describe('DadosDoPaciente', () => {
     await rn.render(arvore());
     expect(rn.screen.getByText('Dona Lúcia')).toBeTruthy();
     expect(rn.screen.getByText('Dipirona')).toBeTruthy();
-    expect(rn.screen.getAllByRole('button').map((b) => b.props['aria-label'] ?? b.props.accessibilityLabel)).toEqual(['Voltar para Equipe']);
+    expect(rn.screen.getAllByRole('button').map((b) => b.props['aria-label'] ?? b.props.accessibilityLabel)).toEqual(['Voltar para Mais']);
   });
 
   it('cuidadora: sem alergia anotada, a tela diz isso', async () => {

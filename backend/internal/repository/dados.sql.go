@@ -75,6 +75,15 @@ func (q *Queries) DadosApagarPaciente(ctx context.Context, id uuid.UUID) error {
 	return err
 }
 
+const dadosApagarParadas = `-- name: DadosApagarParadas :exec
+DELETE FROM paradas WHERE paciente_id = $1
+`
+
+func (q *Queries) DadosApagarParadas(ctx context.Context, pacienteID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, dadosApagarParadas, pacienteID)
+	return err
+}
+
 const dadosApagarPlantoes = `-- name: DadosApagarPlantoes :exec
 DELETE FROM plantoes WHERE paciente_id = $1
 `
@@ -287,6 +296,32 @@ FROM pacientes t WHERE t.id = $1
 
 func (q *Queries) DadosExportarPaciente(ctx context.Context, id uuid.UUID) ([]json.RawMessage, error) {
 	rows, err := q.db.Query(ctx, dadosExportarPaciente, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []json.RawMessage{}
+	for rows.Next() {
+		var linha json.RawMessage
+		if err := rows.Scan(&linha); err != nil {
+			return nil, err
+		}
+		items = append(items, linha)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dadosExportarParadas = `-- name: DadosExportarParadas :many
+SELECT (to_jsonb(t))::jsonb AS linha
+FROM paradas t WHERE t.paciente_id = $1
+ORDER BY t.parado_em, t.id
+`
+
+func (q *Queries) DadosExportarParadas(ctx context.Context, pacienteID uuid.UUID) ([]json.RawMessage, error) {
+	rows, err := q.db.Query(ctx, dadosExportarParadas, pacienteID)
 	if err != nil {
 		return nil, err
 	}

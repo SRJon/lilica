@@ -41,7 +41,7 @@ const BIA = { id: 'bia', nome: 'Bia' };
 const CELIA = { id: 'celia', nome: 'Célia' };
 const ABERTO = { com: 'reg-1', resolucao: null, resolvido_por: null, resolvido_em: null };
 const RESOLVIDO = { ...ABERTO, resolucao: 'mesma_dose', resolvido_por: ANA, resolvido_em: '2026-12-22T16:35:00Z' };
-const MESMA = 'Foi a mesma dose. O registro de Célia fica anulado. O estoque continua igual.';
+const MESMA = 'Foi a mesma dose. O relato de Célia fica marcado como repetido. O estoque continua igual.';
 const A_MAIS = 'Foi dose a mais. Sai mais 1 comprimido do estoque, e o app cria uma ocorrência importante.';
 
 function relato(id: string, autor: object, hora: string, mais: object = {}, resultado = 'dada') {
@@ -138,7 +138,7 @@ describe('Conflito', () => {
   it('gravado em outro dia: mostra a data; mesmo autor: a hora separa os registros', async () => {
     await montar(dose(PRIMEIRO, segundo({ autor: ANA, gravado_em: '2026-12-23T12:00:00Z' })));
     expect(rn.screen.getByText('gravado em 23 de dezembro, às 9h')).toBeTruthy();
-    expect(rn.screen.getByText('O registro de Ana às 8h10 fica anulado. O estoque continua igual.')).toBeTruthy();
+    expect(rn.screen.getByText('O relato de Ana às 8h10 fica marcado como repetido. O estoque continua igual.')).toBeTruthy();
     expect(rn.screen.getByText('Se não souber, fale com Ana antes. Em emergência, ligue 192.')).toBeTruthy();
   });
 
@@ -149,12 +149,12 @@ describe('Conflito', () => {
     expect(rn.screen.getByText(/^Esta dose tem outro conflito\./)).toBeTruthy();
   });
 
-  it('mesmo autor nos dois: o recado diz qual registro foi anulado', async () => {
+  it('mesmo autor nos dois: o recado diz qual relato é o repetido', async () => {
     await montar(dose(PRIMEIRO, segundo({ autor: ANA })));
     expect(rn.screen.queryByText(/^Esta dose tem outro conflito\./)).toBeNull();
-    await escolher('Foi a mesma dose. O registro de Ana às 8h10 fica anulado. O estoque continua igual.');
+    await escolher('Foi a mesma dose. O relato de Ana às 8h10 fica marcado como repetido. O estoque continua igual.');
     await salvar();
-    expect(rn.screen.getByText('Registro de Ana às 8h10 anulado')).toBeTruthy();
+    expect(rn.screen.getByText('Relato de Ana às 8h10 marcado como repetido')).toBeTruthy();
   });
 
   it('mesma dose: envia mesma_dose só depois de salvar', async () => {
@@ -163,7 +163,7 @@ describe('Conflito', () => {
     expect(envios()).toEqual([]);
     await salvar();
     expect(envios()).toEqual([['POST', '/api/pacientes/pac%2F1/doses/reg%2F2/resolver', { resposta: 'mesma_dose' }]]);
-    expect(rn.screen.getByText('Registro de Célia anulado')).toBeTruthy();
+    expect(rn.screen.getByText('Relato de Célia marcado como repetido')).toBeTruthy();
     expect(aoFechar).toHaveBeenCalledTimes(1);
     expect(invalidadas()).toEqual(['doses', 'registros', 'resumo', 'remedios']);
   });
@@ -229,16 +229,18 @@ describe('Conflito', () => {
     expect(mockFocar).toHaveBeenLastCalledWith('conflito-situacao');
     await tela.rerender(arvore(dose(PRIMEIRO, segundo({ conflito: RESOLVIDO }))));
     expect(rn.screen.getByText('Foi a mesma dose')).toBeTruthy();
-    expect(rn.screen.getByText('Ana respondeu às 13h35. O registro de Célia ficou anulado e continua na linha do tempo.')).toBeTruthy();
+    expect(rn.screen.getByText('Ana respondeu às 13h35. O relato de Célia ficou marcado como repetido e continua na linha do tempo.')).toBeTruthy();
   });
 
   const anulacao = { autor: CELIA, anulado_em: '2026-12-22T16:40:00Z', motivo: 'engano' };
   it.each([
     ['resolvido', [PRIMEIRO, segundo({ conflito: RESOLVIDO, anulacao: { ...anulacao, autor: ANA } })], /^Ana respondeu às 13h35\./],
-    ['anulado pelo próprio autor', [PRIMEIRO, segundo({ conflito: { ...RESOLVIDO, resolvido_por: CELIA }, anulacao })], /^Célia anulou o registro de Célia às 13h40\./],
+    ['anulado pelo próprio autor', [PRIMEIRO, segundo({ conflito: { ...RESOLVIDO, resolvido_por: CELIA }, anulacao })], /^Célia marcou como errado o registro de Célia às 13h40\./],
     ['dose a mais', [PRIMEIRO, segundo({ conflito: { ...RESOLVIDO, resolucao: 'dose_a_mais' } })], /^Ana respondeu às 13h35\. O estoque baixou de novo/],
-    ['anulado', [PRIMEIRO, segundo({ anulacao })], /^Célia anulou o registro de Célia às 13h40\./],
-    ['dose dada anulada', [{ ...PRIMEIRO, anulacao }, segundo({ conflito: { ...ABERTO, resolucao: 'dose_anulada' } })], /^Célia anulou o registro de Ana às 13h40\./],
+    ['repetido, pela resposta da própria autora', [PRIMEIRO, segundo({ conflito: { ...RESOLVIDO, resolvido_por: CELIA }, anulacao: { ...anulacao, motivo: 'Mesma dose' } })], /^Célia respondeu às 13h35\. O relato de Célia ficou marcado como repetido/],
+    ['recusa resolvida', [PRIMEIRO, segundo({ conflito: RESOLVIDO }, 'recusada')], /^Ana respondeu às 13h35\. A recusa de Célia deixou de valer/],
+    ['anulado', [PRIMEIRO, segundo({ anulacao })], /^Célia marcou como errado o registro de Célia às 13h40\./],
+    ['dose dada anulada', [{ ...PRIMEIRO, anulacao }, segundo({ conflito: { ...ABERTO, resolucao: 'dose_anulada' } })], /^Célia marcou como errado o registro de Ana às 13h40\./],
     ['fora da consulta', [PRIMEIRO], 'Este conflito já foi resolvido'],
   ])('encerrado por outra pessoa com a folha aberta, %s: os botões saem e o desfecho aparece', async (_caso, registros, texto) => {
     const tela = await montar();
@@ -252,13 +254,14 @@ describe('Conflito', () => {
     expect(envios()).toEqual([]);
   });
 
-  it('recusa: oferece só anular a recusa', async () => {
+  it('recusa: oferece só tirar a recusa', async () => {
     await montar(dose(PRIMEIRO, segundo({}, 'recusada')));
     expect(rn.screen.getByText('Recusada')).toBeTruthy();
     expect(rn.screen.getAllByRole('radio')).toHaveLength(1);
-    await escolher('Foi a mesma dose. A recusa de Célia fica anulada. O estoque continua igual.');
+    await escolher('Foi a mesma dose. A recusa de Célia deixa de valer. O estoque continua igual.');
     await salvar();
     expect(envios()[0][2]).toEqual({ resposta: 'mesma_dose' });
+    expect(rn.screen.getByText('Recusa de Célia deixou de valer')).toBeTruthy();
   });
 
   it('403: diz quem resolve e consulta o plantão de novo', async () => {
@@ -283,7 +286,7 @@ describe('Conflito', () => {
 
   describe('409 conflito_aberto', () => {
     const terceiro = (mais: object = {}) => relato('reg-3', BIA, '11:20', { conflito: { ...ABERTO, com: 'reg/2' }, ...mais });
-    const MESMA_DA_BIA = 'Foi a mesma dose. O registro de Bia fica anulado. O estoque continua igual.';
+    const MESMA_DA_BIA = 'Foi a mesma dose. O relato de Bia fica marcado como repetido. O estoque continua igual.';
     const respostas = (...fila: (string | null)[]) => {
       responder = async () => {
         const codigo = fila.shift();
@@ -440,7 +443,7 @@ describe('Conflito', () => {
   });
 
   it.each([
-    ['gravou', () => ({}), 'Registro de Célia anulado'],
+    ['gravou', () => ({}), 'Relato de Célia marcado como repetido'],
     ['falhou', () => Promise.reject(new SemRede()), 'Metformina 850 mg. Sem resposta do servidor. A resposta pode ter sido gravada. Confira a internet e tente de novo.'],
   ])('folha fechada no meio do envio, %s: o recado sai do mesmo jeito', async (_caso, fim, recado) => {
     let soltar = () => undefined as void;

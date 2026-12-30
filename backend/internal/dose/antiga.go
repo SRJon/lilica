@@ -19,14 +19,16 @@ import (
 // regraDoEnvio devolve a regra com que o envio é conferido. O celular sem rede segue
 // na prescrição antiga, e recusar a dose dela deixaria a equipe dar de novo. Por isso,
 // pela fila, a substituída vale como se não tivesse sido trocada, até o último dia que a
-// pessoa informou (RF-32). A que terminou sem outra no lugar não tem essa saída.
-// Fora desse caso, a encerrada só vale para a dose de dia anterior, que DoDia ainda lista.
+// pessoa informou (RF-32). A que uma parada encerrou vale até esse mesmo dia, também na
+// hora: a pergunta sobre a parada fica com conferirParada (RF-42). A que terminou sem
+// parada e sem outra no lugar não tem essa saída.
+// Fora desses casos, a encerrada só vale para a dose de dia anterior, que DoDia ainda lista.
 func regraDoEnvio(p repository.Prescricao, e Entrada, fuso *time.Location) (agenda.Prescricao, error) {
 	regra, err := agenda.DeLinha(p)
 	if err != nil {
 		return agenda.Prescricao{}, err
 	}
-	if p.SubstituidaPor != nil && e.Origem == Fila {
+	if p.ParadaID != nil || p.SubstituidaPor != nil && e.Origem == Fila {
 		regra.Fim, regra.EncerradaEm = p.FimPrevisto, nil
 		return regra, nil
 	}
@@ -37,13 +39,16 @@ func regraDoEnvio(p repository.Prescricao, e Entrada, fuso *time.Location) (agen
 }
 
 // conferirConfirmacoes aceita só a confirmação que o tipo da prescrição pode pedir: a
-// só se necessário tem limite, e a com horário tem conferência.
-func conferirConfirmacoes(e Entrada, tipo agenda.Tipo) error {
-	aceita := ConferirAntes
+// só se necessário tem limite, e a com horário tem conferência. A parada pergunta com
+// `fora_do_limite` em qualquer tipo.
+func conferirConfirmacoes(e Entrada, tipo agenda.Tipo, a alcance) error {
+	aceitas := []string{ConferirAntes}
 	if tipo == agenda.SeNecessario {
-		aceita = ForaDoLimite
+		aceitas = []string{ForaDoLimite}
+	} else if a.podePerguntar {
+		aceitas = append(aceitas, ForaDoLimite)
 	}
-	if slices.ContainsFunc(e.Confirmacoes, func(c string) bool { return c != aceita }) {
+	if slices.ContainsFunc(e.Confirmacoes, func(c string) bool { return !slices.Contains(aceitas, c) }) {
 		return campoInvalido("confirmacoes")
 	}
 	return nil
@@ -68,7 +73,7 @@ func conferirAntes(e Entrada, atual DoseDoDia) (semConferir bool, err error) {
 // rede e não sabia da troca.
 func avisarConferencia(ctx context.Context, tx pgx.Tx, m acesso.Membro, c conferida) error {
 	avisar := c.semConferir
-	if !avisar && c.substituida {
+	if !avisar && c.temOutra {
 		var err error
 		if avisar, err = poeEmConferencia(ctx, tx, m, c.Entrada); err != nil {
 			return err

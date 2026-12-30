@@ -23,7 +23,8 @@ const (
 	alcance = 24 * time.Hour
 )
 
-// avisarDoses avisa sobre as doses das últimas 24 horas que ainda não têm registro.
+// avisarDoses avisa sobre as doses das últimas 24 horas que ainda não têm registro. A que
+// caiu numa parada desfeita fica com avisarParadas.
 func avisarDoses(ctx context.Context, tx pgx.Tx, p paciente, agora time.Time) error {
 	fuso, err := time.LoadLocation(p.fuso)
 	if err != nil {
@@ -37,10 +38,14 @@ func avisarDoses(ctx context.Context, tx pgx.Tx, p paciente, agora time.Time) er
 			return err
 		}
 		for _, d := range doses {
-			if !semRegistro(d) {
+			if !semRegistro(d) || esperaConferencia(d) {
 				continue
 			}
-			if err := avisarDose(ctx, tx, p, d, agora.Sub(d.PrevistaPara)); err != nil {
+			atraso := agora.Sub(d.PrevistaPara)
+			if atraso < 0 || atraso > alcance {
+				continue
+			}
+			if err := avisarDose(ctx, tx, p, d, atraso); err != nil {
 				return err
 			}
 		}
@@ -58,10 +63,8 @@ func semRegistro(d dose.DoseDoDia) bool {
 	return false
 }
 
+// avisarDose enfileira os avisos comuns que o atraso pede. Quem chama decide o alcance.
 func avisarDose(ctx context.Context, tx pgx.Tx, p paciente, d dose.DoseDoDia, atraso time.Duration) error {
-	if atraso < 0 || atraso > alcance {
-		return nil
-	}
 	a := aviso.Aviso{
 		Paciente: p.id,
 		// Um aviso por horário, e não por dose: o push não diz o remédio, e cinco

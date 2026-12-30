@@ -233,6 +233,30 @@ func TestCuidadoraAvisa(t *testing.T) {
 	}
 }
 
+// A volta tem aviso próprio. O histórico entra igual, com as mesmas recusas.
+func TestGravarSemAviso(t *testing.T) {
+	pool := testebanco.Novo(t)
+	f, outra := testebanco.Familia(t, pool), testebanco.Familia(t, pool)
+	remedio := novoRemedio(t, pool, f.Paciente)
+	semAviso := func(a Alteracao) error {
+		return banco.EmTransacao(t.Context(), pool, func(tx pgx.Tx) error { return GravarSemAviso(t.Context(), tx, cuidadora(f), a) })
+	}
+	a := troca(remedio, "Motivo")
+	if err := semAviso(a); err != nil {
+		t.Fatal(err)
+	}
+	itens := listar(t, pool, f.Responsavel, f.Paciente, remedio)
+	if len(itens) != 1 || itens[0].ItemID != a.Item || itens[0].Motivo != "Motivo" || itens[0].Autor.ID != f.Cuidadoras[0] {
+		t.Errorf("itens = %+v", itens)
+	}
+	conferirFalha(t, semAviso(troca(remedio, " ")), http.StatusUnprocessableEntity, "entrada_invalida", "motivo")
+	alheio := novoRemedio(t, pool, outra.Paciente)
+	conferirFalha(t, semAviso(troca(alheio, "Invasão")), http.StatusNotFound, "nao_encontrado", "")
+	if n := contar(t, pool, `SELECT count(*) FROM notificacoes`); n != 0 {
+		t.Errorf("avisos = %d, esperado 0", n)
+	}
+}
+
 // RF-34
 func TestResponsavelNaoSeAvisa(t *testing.T) {
 	pool := testebanco.Novo(t)

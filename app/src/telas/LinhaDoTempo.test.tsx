@@ -137,7 +137,7 @@ describe('LinhaDoTempo', () => {
     await montar();
     expect(rn.within(itens()[0]).getByText(/^Insulina NPH: dada, 18/)).toBeTruthy();
     expect(rn.within(itens()[0]).getByText('Abdômen')).toBeTruthy();
-    expect(rn.within(itens()[0]).getByText('Fora do limite da prescrição')).toBeTruthy();
+    expect(rn.within(itens()[0]).getByText('Fora do limite da receita')).toBeTruthy();
     expect(rn.within(itens()[1]).getByText('Insulina NPH: recusada')).toBeTruthy();
     expect(rn.within(itens()[1]).getByText('Enjoo')).toBeTruthy();
   });
@@ -159,16 +159,34 @@ describe('LinhaDoTempo', () => {
     for (const texto of ['Ana: comeu tudo', 'Célia: comeu nada']) expect(quadro.getByText(texto)).toBeTruthy();
   });
 
-  it('anulado: riscado, com autor e motivo, sem marca e sem Anular', async () => {
+  it('anulado: riscado, com autor e motivo, sem marca e sem a ação de marcar', async () => {
     paginas[''].itens = [
       registro('r1', { importante: true, anulacao: { autor: CELIA, anulado_em: '2026-12-22T16:00:00Z', motivo: 'digitei errado' } }),
     ];
     await montar();
     const item = rn.within(itens()[0]);
     expect(item.getByText('Almoço: comeu tudo')).toHaveStyle({ textDecorationLine: 'line-through' });
-    expect(item.getByText('Anulado por Célia às 13h: digitei errado')).toBeTruthy();
+    expect(item.getByText('Marcado como errado por Célia às 13h: digitei errado')).toBeTruthy();
     expect(item.queryByText('Importante')).toBeNull();
     expect(item.queryByRole('button')).toBeNull();
+  });
+
+  it.each([
+    ['resposta "foi a mesma dose"', 'Mesma dose', 'Marcado como repetido por Célia às 13h: Mesma dose'],
+    ['marcado à mão', 'digitei errado', 'Marcado como errado por Célia às 13h: digitei errado'],
+    ['recusa na resposta "foi a mesma dose"', 'Mesma dose', 'Deixou de valer por resposta de Célia às 13h: Mesma dose', 'recusada'],
+  ])('segundo relato riscado, %s', async (_caso, motivo, frase, resultado = 'dada') => {
+    paginas[''].itens = [
+      registro('d2', {
+        tipo: 'dose',
+        dados: null,
+        dose: { ...DOSE, resultado },
+        conflito: conflito('mesma_dose'),
+        anulacao: { autor: CELIA, anulado_em: '2026-12-22T16:00:00Z', motivo },
+      }),
+    ];
+    await montar();
+    expect(rn.within(itens()[0]).getByText(frase)).toBeTruthy();
   });
 
   it('anular: a cuidadora só vê a ação no próprio registro, e o responsável em todos', async () => {
@@ -183,7 +201,7 @@ describe('LinhaDoTempo', () => {
 
   it('anular: pede o motivo, envia uma vez e atualiza a lista', async () => {
     await montar();
-    await rn.fireEvent.press(botao('Anular Almoço: comeu tudo, às 12h40'));
+    await rn.fireEvent.press(botao('Marcar como errado: Almoço: comeu tudo, às 12h40'));
     await rn.fireEvent.press(rn.screen.getByTestId('anular-acao'));
     expect(rn.screen.getByText('Escreva o motivo.')).toBeTruthy();
     expect(mockPedir.mock.calls.filter(([metodo]) => metodo === 'POST')).toEqual([]);
@@ -193,25 +211,25 @@ describe('LinhaDoTempo', () => {
     expect(mockPedir.mock.calls.filter(([metodo]) => metodo === 'POST')).toEqual([
       ['POST', '/api/pacientes/pac-1/registros/r1/anular', { motivo: 'digitei errado' }],
     ]);
-    expect(await rn.screen.findByText('Registro anulado')).toBeTruthy();
+    expect(await rn.screen.findByText('Registro marcado como errado')).toBeTruthy();
     expect(rn.screen.queryByTestId('anular-acao')).toBeNull();
     await rn.waitFor(() => expect(buscas().length).toBeGreaterThan(antes));
   });
 
   it.each([
-    [new SemRede(), 'Sem internet. Confira na lista se anulou antes de tentar de novo.'],
-    [new FalhaDaApi(409, 'conflito_aberto'), 'Esta dose tem dois registros. Responda qual vale antes de anular.'],
-    [new FalhaDaApi(409, 'registro_ja_anulado'), 'Este registro já foi anulado.'],
-    [new FalhaDaApi(403, 'papel_insuficiente'), 'Você só pode anular os seus registros.'],
-    [new FalhaDaApi(500, 'erro_interno'), 'Não deu para anular. Tente de novo.'],
+    [new SemRede(), 'Sem internet. Confira na lista se o registro ficou riscado antes de tentar de novo.'],
+    [new FalhaDaApi(409, 'conflito_aberto'), 'Esta dose tem dois registros. Responda qual vale antes de marcar.'],
+    [new FalhaDaApi(409, 'registro_ja_anulado'), 'Este registro já foi marcado como errado.'],
+    [new FalhaDaApi(403, 'papel_insuficiente'), 'Você só pode marcar os seus registros.'],
+    [new FalhaDaApi(500, 'erro_interno'), 'Não deu para marcar. Tente de novo.'],
   ])('anular que falha: %s', async (falha, frase) => {
     responderAnular = async () => Promise.reject(falha);
     await montar();
-    await rn.fireEvent.press(botao(/^Anular Almoço/));
+    await rn.fireEvent.press(botao(/^Marcar como errado: Almoço/));
     await rn.fireEvent.changeText(rn.screen.getByTestId('anular-motivo'), 'erro');
     await rn.fireEvent.press(rn.screen.getByTestId('anular-acao'));
     expect(await rn.screen.findByText(frase)).toBeTruthy();
-    expect(rn.screen.queryByText('Registro anulado')).toBeNull();
+    expect(rn.screen.queryByText('Registro marcado como errado')).toBeNull();
   });
 
   it('filtro: o dia vem antes do tipo, e os dois vão na consulta', async () => {
@@ -299,8 +317,9 @@ describe('LinhaDoTempo', () => {
   ])('anular dose: %s', async (_nome, comConflito, volta) => {
     paginas[''].itens = [registro('d2', { tipo: 'dose', dados: null, dose: DOSE, conflito: comConflito })];
     await montar();
-    await rn.fireEvent.press(botao(/^Anular Losartana/));
-    expect(rn.screen.queryByText(/volta para o estoque/) !== null).toBe(volta);
+    await rn.fireEvent.press(botao(/^Marcar como errado: Losartana/));
+    expect(rn.screen.queryByText('O registro continua na lista, riscado. A dose volta para o estoque.') !== null).toBe(volta);
+    expect(rn.screen.getByText(/continua na lista, riscado/)).toBeTruthy();
   });
 
   it('conflito de outro dia: abre a folha com os dois relatos, e o responsável responde', async () => {
@@ -394,7 +413,7 @@ describe('LinhaDoTempo', () => {
     let soltar = (_: unknown): void => undefined;
     responderAnular = () => new Promise((resolver) => (soltar = resolver));
     await montar();
-    await rn.fireEvent.press(botao(/^Anular Almoço/));
+    await rn.fireEvent.press(botao(/^Marcar como errado: Almoço/));
     await rn.fireEvent.changeText(rn.screen.getByTestId('anular-motivo'), 'a'.repeat(501));
     await rn.fireEvent.press(rn.screen.getByTestId('anular-acao'));
     expect(rn.screen.getByText('Use até 500 letras. Agora são 501.')).toBeTruthy();
@@ -414,7 +433,7 @@ describe('LinhaDoTempo', () => {
   it('anular: invalida tudo que a anulação altera', async () => {
     const invalidar = jest.spyOn(cliente, 'invalidateQueries');
     await montar();
-    await rn.fireEvent.press(botao(/^Anular Almoço/));
+    await rn.fireEvent.press(botao(/^Marcar como errado: Almoço/));
     await rn.fireEvent.changeText(rn.screen.getByTestId('anular-motivo'), 'erro');
     await rn.fireEvent.press(rn.screen.getByTestId('anular-acao'));
     expect(invalidar.mock.calls.map(([filtro]) => filtro?.queryKey?.[1])).toEqual(
@@ -425,12 +444,12 @@ describe('LinhaDoTempo', () => {
   it('anular sem resposta: na nova tentativa, já anulado pode ser da anterior', async () => {
     responderAnular = async () => Promise.reject(new SemRede());
     await montar();
-    await rn.fireEvent.press(botao(/^Anular Almoço/));
+    await rn.fireEvent.press(botao(/^Marcar como errado: Almoço/));
     await rn.fireEvent.changeText(rn.screen.getByTestId('anular-motivo'), 'erro');
     await rn.fireEvent.press(rn.screen.getByTestId('anular-acao'));
     responderAnular = async () => Promise.reject(new FalhaDaApi(409, 'registro_ja_anulado'));
     await rn.fireEvent.press(rn.screen.getByTestId('anular-acao'));
-    expect(await rn.screen.findByText('Este registro já está anulado. Pode ter sido a sua tentativa anterior.')).toBeTruthy();
+    expect(await rn.screen.findByText('Este registro já está marcado como errado. Pode ter sido a sua tentativa anterior.')).toBeTruthy();
   });
 
   it('foco: vai para o item anulado e para o primeiro da página nova', async () => {

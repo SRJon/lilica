@@ -202,7 +202,7 @@ describe('vale amanha', () => {
     await abrir();
     expect(texto('Hoje vale: 1 comprimido, 8h e 20h')).toBeTruthy();
     expect(tela().getByRole('radio', { name: /^Amanhã/ })).toBeChecked();
-    expect(texto('Hoje termina na prescrição atual.')).toBeTruthy();
+    expect(texto('Hoje termina na dose atual.')).toBeTruthy();
     await mudarDose();
     await revisar();
     const revisao = dentro('remedio-prescricao-revisao');
@@ -224,7 +224,7 @@ describe('vale amanha', () => {
       orientacao: 'Dar com água.',
     });
     expect(mockRoteador.dismissTo).toHaveBeenCalledWith('/remedios/rem%2F1');
-    expect(texto('Prescrição alterada. Vale a partir de amanhã')).toBeTruthy();
+    expect(texto('Dose e horários mudados. Valem a partir de amanhã')).toBeTruthy();
   });
 
   it('sem nada diferente, não envia', async () => {
@@ -433,7 +433,7 @@ describe('comecar agora', () => {
     await rn.act(async () => mockSairDoFoco());
     await responder([relato('r1'), relato('r9')]);
     expect(gravar).not.toHaveBeenCalled();
-    expect(texto(/^Não salvou a prescrição\. As doses de hoje mudaram/)).toBeTruthy();
+    expect(texto(/^Não salvou a dose e os horários\. As doses de hoje mudaram/)).toBeTruthy();
   });
 
   it('quem saiu com uma tentativa sem resposta antes: o aviso não afirma que não salvou', async () => {
@@ -444,8 +444,8 @@ describe('comecar agora', () => {
     await salvar();
     await rn.act(async () => mockSairDoFoco());
     await responder([relato('r1'), relato('r9')]);
-    expect(texto(/^Não salvou a prescrição/)).toBeNull();
-    expect(texto(/^Uma tentativa anterior pode ter salvado a prescrição/)).toBeTruthy();
+    expect(texto(/^Não salvou a dose e os horários/)).toBeNull();
+    expect(texto(/^Uma tentativa anterior pode ter salvado a dose e os horários/)).toBeTruthy();
   });
 
   it('marca de ontem não vai como de hoje', async () => {
@@ -673,7 +673,7 @@ describe('desatualizada', () => {
     await mudarDose();
     await revisar();
     await salvar();
-    expect(texto('Só o que você mudou continua aqui. O resto passa a ser o desta prescrição. Revise de novo.')).toBeTruthy();
+    expect(texto('Só o que você mudou continua aqui. O resto passa a ser o desta dose. Revise de novo.')).toBeTruthy();
     await tocar('remedio-prescricao-conferi');
     const revisao = dentro('remedio-prescricao-revisao');
     expect(revisao.getByLabelText('Dose: 2 comprimidos')).toBeTruthy();
@@ -760,7 +760,7 @@ describe('ate quando', () => {
     await revisar();
     expect(texto('Escolha o último dia com dose.')).toBeTruthy();
     await escolherDia('21 de dezembro de 2026');
-    expect(texto(/^Esta prescrição começa em 22 de dezembro/)).toBeTruthy();
+    expect(texto(/^Esta dose começa em 22 de dezembro/)).toBeTruthy();
     await revisar();
     expect(tela().queryByTestId('remedio-prescricao-revisao')).toBeNull();
     await escolherDia('22 de dezembro de 2026, hoje');
@@ -794,11 +794,11 @@ describe('ate quando', () => {
   it('fim hoje não serve para amanhã, e serve para começar agora', async () => {
     await abrir([{ ...fixa, fim: '2026-12-22' }]);
     await mudarDose();
-    expect(texto(/^Esta prescrição começa em 23 de dezembro/)).toBeTruthy();
+    expect(texto(/^Esta dose começa em 23 de dezembro/)).toBeTruthy();
     await revisar();
     expect(tela().queryByTestId('remedio-prescricao-revisao')).toBeNull();
     await opcao(AGORA);
-    expect(texto(/^Esta prescrição começa em/)).toBeNull();
+    expect(texto(/^Esta dose começa em/)).toBeNull();
     await revisar();
     await salvar();
     expect(corpo()).toMatchObject({ comecar_agora: true, fim: '2026-12-22' });
@@ -817,7 +817,7 @@ describe('ate quando', () => {
 
 describe('cadastro', () => {
   it('na alteração, avisa de horário igual em outra série, também na revisão', async () => {
-    const REPETIDO = 'Já existe prescrição neste horário';
+    const REPETIDO = 'Já existe dose neste horário';
     await abrir([fixa, { ...fixa, id: 'pre/9', serie_id: 'outra', horarios: ['12:00'] }], { prescricao: 'pre/1' });
     // A própria prescrição não conta.
     expect(texto(REPETIDO)).toBeNull();
@@ -840,10 +840,10 @@ describe('cadastro', () => {
     await opcao('Uso contínuo');
     await botao('Todos os dias');
     await novaHora('9:00');
-    expect(texto('Já existe prescrição neste horário')).toBeNull();
+    expect(texto('Já existe dose neste horário')).toBeNull();
     await novaHora('8:00');
-    expect(texto('Já existe prescrição neste horário')).toBeTruthy();
-    await botao('Alterar prescrição');
+    expect(texto('Já existe dose neste horário')).toBeTruthy();
+    await botao('Mudar dose ou horário');
     // O que foi escrito não some sem pergunta.
     expect(mockRoteador.replace).not.toHaveBeenCalled();
     await botao('Sair sem salvar');
@@ -884,7 +884,7 @@ describe('cadastro', () => {
     await tipo(/^Fixa/);
     await novaHora('8:00');
     await botao('Todos os dias');
-    expect(texto('Já existe prescrição neste horário')).toBeNull();
+    expect(texto('Já existe dose neste horário')).toBeNull();
   });
 
   it('horário repetido não entra, e a tela diz por quê', async () => {
@@ -916,7 +916,7 @@ describe('envio', () => {
     expect(gravada.getByLabelText('Dose: 2 comprimidos')).toBeTruthy();
     expect(gravada.getByLabelText('Começa: 23 de dezembro')).toBeTruthy();
     expect(tela().queryByTestId('remedio-prescricao-salvar')).toBeNull();
-    await botao('Alterar esta prescrição');
+    await botao('Mudar esta dose');
     expect(mockRoteador.replace).toHaveBeenCalledWith('/remedios/rem%2F1/prescricao?prescricao=pre%2F2');
   });
 
@@ -935,7 +935,7 @@ describe('envio', () => {
     await mudarDose('2');
     await revisar();
     await salvar();
-    expect(texto(/diferente do que você conferiu/)).toBeTruthy();
+    expect(texto(/diferentes do que você conferiu/)).toBeTruthy();
     await botao('Fechar');
     expect(mockRoteador.dismissTo).toHaveBeenCalledWith('/remedios/rem%2F1');
     expect(gravar).toHaveBeenCalledTimes(1);
@@ -964,13 +964,13 @@ describe('envio', () => {
   it('começar agora repetido no dia seguinte: diz que a gravada é a da véspera', async () => {
     await repetirDepoisDaMeiaNoite(true, { inicio: '2026-12-22', horarios_primeiro_dia: [] });
     expect(texto(/o dia virou.*22 de dezembro.*Confira as doses de hoje/)).toBeTruthy();
-    expect(texto('Prescrição alterada. Vale a partir de agora')).toBeNull();
+    expect(texto('Dose e horários mudados. Valem a partir de agora')).toBeNull();
   });
 
   it('amanhã repetido no dia seguinte: diz que já vale hoje', async () => {
     await repetirDepoisDaMeiaNoite(false, { inicio: '2026-12-23' });
     expect(texto(/o dia virou.*23 de dezembro.*Confira as doses de hoje/)).toBeTruthy();
-    expect(texto('Prescrição alterada. Vale a partir de amanhã')).toBeNull();
+    expect(texto('Dose e horários mudados. Valem a partir de amanhã')).toBeNull();
   });
 
   it('o dia vira no caminho do primeiro envio: o recado traz o começo gravado', async () => {
@@ -995,8 +995,8 @@ describe('envio', () => {
 
   it.each([
     [422, 'entrada_invalida', 'horarios_primeiro_dia', /^O servidor não aceitou este valor/],
-    [403, 'proibido', undefined, 'Você não pode alterar esta prescrição'],
-    [404, 'nao_encontrado', undefined, 'Prescrição não encontrada'],
+    [403, 'proibido', undefined, 'Você não pode mudar esta dose'],
+    [404, 'nao_encontrado', undefined, 'Dose e horários não encontrados'],
   ])('%s diz o motivo', async (status, codigo, detalhe, frase) => {
     gravar.mockRejectedValueOnce(new FalhaDaApi(status, codigo, detalhe));
     await abrir();
@@ -1014,9 +1014,9 @@ describe('rota', () => {
 
   it('a pedida que já foi trocada oferece a atual da série', async () => {
     await abrir([trocada, { ...fixa, id: 'pre/7', serie_id: 's7' }, atual], { prescricao: ['pre/1', 'x'] });
-    expect(texto('Esta prescrição já foi trocada')).toBeTruthy();
+    expect(texto('Esta dose já foi trocada')).toBeTruthy();
     expect(tela().queryByLabelText(DOSE)).toBeNull();
-    await botao('Alterar a prescrição atual');
+    await botao('Mudar a dose atual');
     expect(mockRoteador.replace).toHaveBeenCalledWith('/remedios/rem%2F1/prescricao?prescricao=pre%2F2');
   });
 
@@ -1032,19 +1032,19 @@ describe('rota', () => {
     await rn.cleanup();
     cliente.clear();
     await abrir([]);
-    expect(tela().getByRole('heading', { name: 'Cadastrar prescrição' })).toBeTruthy();
+    expect(tela().getByRole('heading', { name: 'Cadastrar dose e horários' })).toBeTruthy();
   });
 
   it('a que já terminou não vale hoje: sem parâmetro cadastra, e pedida diz até quando valeu', async () => {
     const terminada = { ...fixa, fim: '2026-12-10' };
     await abrir([terminada]);
-    expect(tela().getByRole('heading', { name: 'Cadastrar prescrição' })).toBeTruthy();
+    expect(tela().getByRole('heading', { name: 'Cadastrar dose e horários' })).toBeTruthy();
     await rn.cleanup();
     cliente.clear();
     await abrir([terminada], { prescricao: 'pre/1' });
     expect(texto(/^Hoje vale/)).toBeNull();
     expect(texto('Valeu até 10 de dezembro: 1 comprimido, 8h e 20h')).toBeTruthy();
-    expect(texto('Hoje termina na prescrição atual.')).toBeNull();
+    expect(texto('Hoje termina na dose atual.')).toBeNull();
   });
 
   it('só abre com a leitura desta visita, e consulta nova não apaga o que foi escrito', async () => {
@@ -1069,5 +1069,209 @@ describe('rota', () => {
     await botao('Voltar para Ficha do remédio');
     expect(texto('Sair sem salvar?')).toBeTruthy();
     expect(mockRoteador.dismissTo).not.toHaveBeenCalled();
+  });
+});
+
+describe('voltar a usar', () => {
+  const PARADA = {
+    id: 'par/1',
+    autor: ANA,
+    parado_em: '2026-12-20T13:00:00Z',
+    motivo: 'Reação na pele',
+    desfazer_ate: '2026-12-21T13:00:00Z',
+  };
+  const ENCERRADA = { ...fixa, encerrada_em: '2026-12-20T13:00:00Z' };
+  const ROTA_DOS_REMEDIOS = '/api/pacientes/pac%2F1/remedios/rem%2F1/prescricoes';
+  const ROTA_DA_FICHA = '/remedios/rem%2F1';
+
+  // Remédio parado: a ficha traz a parada e a dose que ela encerrou.
+  async function abrirParada(prescricoes: object[] = [ENCERRADA], parametros: Record<string, string> = {}, ficha_: object = {}) {
+    ficha = async () => ({ ...losartana, prescricoes: [], parada: { ...PARADA, prescricoes }, ...ficha_ });
+    await abrir(undefined, parametros);
+  }
+  async function preencher(horario = '8:00') {
+    await tipo(/^Fixa/);
+    await escrever(DOSE, '1');
+    await novaHora(horario);
+    await botao('Todos os dias');
+    await opcao('Uso contínuo');
+  }
+  const titulosVoltar = () => tela().getAllByText('Voltar a usar').length;
+
+  it.each([{}, { modo: 'voltar' }, { modo: 'nova' }, { prescricao: 'pre/1' }] as Record<string, string>[])('ficha com parada abre o formulário de voltar: %j', async (parametros) => {
+    await abrirParada(undefined, parametros);
+    expect(titulosVoltar()).toBeGreaterThan(0);
+    expect(tela().getByTestId('remedio-prescricao-antes')).toBeTruthy();
+  });
+
+  it('modo voltar sem parada na ficha mostra que o remédio já está em uso', async () => {
+    await abrir([fixa], { modo: 'voltar' });
+    expect(tela().getByTestId('remedio-prescricao-em-uso')).toBeTruthy();
+    expect(texto('Este remédio já está em uso')).toBeTruthy();
+    expect(texto('Veja na ficha a dose e os horários que valem agora.')).toBeTruthy();
+    await tocarEm(tela().getByRole('button', { name: 'Ver a ficha' }));
+    expect(mockRoteador.dismissTo).toHaveBeenCalledWith(ROTA_DA_FICHA);
+  });
+
+  it('a dose de antes aparece só para leitura, com o resumo de cada prescrição da parada', async () => {
+    await abrirParada([ENCERRADA, { ...seNecessario, id: 'pre/2', encerrada_em: '2026-12-20T13:00:00Z' }]);
+    const antes = dentro('remedio-prescricao-antes');
+    expect(antes.getByText('Dose de antes')).toBeTruthy();
+    expect(antes.getByText('1 comprimido, 8h e 20h')).toBeTruthy();
+    expect(antes.getByText(/, só se necessário, a cada .+, até \d+ doses? por dia$/)).toBeTruthy();
+    expect(texto('Copie da receita a dose de agora.')).toBeTruthy();
+  });
+
+  it('sem prescrição na parada, não há bloco de dose de antes', async () => {
+    await abrirParada([]);
+    expect(tela().queryByTestId('remedio-prescricao-antes')).toBeNull();
+    expect(titulosVoltar()).toBeGreaterThan(0);
+  });
+
+  it('os campos nascem vazios, mesmo com a dose de antes na tela, e nenhum botão copia a dose', async () => {
+    await abrirParada();
+    // Sem tipo escolhido, nem o campo da dose existe.
+    expect(tela().queryByLabelText(DOSE)).toBeNull();
+    await tipo(/^Fixa/);
+    expect(campo(DOSE).props.value ?? '').toBe('');
+    expect(dentro('remedio-prescricao-horarios').queryAllByRole('button', { name: /^Tirar/ })).toHaveLength(0);
+    expect(tela().queryByRole('button', { name: /copi/i })).toBeNull();
+    expect(tela().queryByRole('button', { name: /usar a dose de antes/i })).toBeNull();
+  });
+
+  it('dose com horário igual ao de prescrição da parada não recebe aviso de conflito', async () => {
+    await abrirParada([ENCERRADA], {}, { prescricoes: [ENCERRADA] });
+    await preencher('8:00');
+    expect(tela().queryByText('Já existe dose neste horário')).toBeNull();
+  });
+
+  it('o botão da tela é Revisar dose e horários, e a folha traz Voltar a usar', async () => {
+    await abrirParada();
+    await preencher();
+    await revisar();
+    expect(tela().getByTestId('remedio-prescricao-revisao')).toBeTruthy();
+    expect(tela().getByTestId('remedio-prescricao-salvar')).toBeTruthy();
+    expect(tela().getByRole('button', { name: 'Voltar a usar' })).toBeTruthy();
+  });
+
+  it('envio: POST com o corpo da dose nova e o id da parada, sem confirma_nome', async () => {
+    await abrirParada();
+    await preencher();
+    await revisar();
+    await salvar();
+    expect(gravar).toHaveBeenCalledTimes(1);
+    expect(gravar.mock.calls[0][0]).toBe(ROTA_DOS_REMEDIOS);
+    expect(corpo()).toEqual({
+      id: corpo().id,
+      parada: 'par/1',
+      tipo: 'fixa',
+      quantidade: '1',
+      horarios: ['08:00'],
+      dias_semana: [0, 1, 2, 3, 4, 5, 6],
+    });
+    expect(corpo()).not.toHaveProperty('confirma_nome');
+    expect(mockRoteador.dismissTo).toHaveBeenCalledWith(ROTA_DA_FICHA);
+  });
+
+  it('sucesso: recado com o nome e volta à ficha', async () => {
+    await abrirParada();
+    await preencher();
+    await revisar();
+    await salvar();
+    expect(texto('Losartana 50 mg voltou a ser usado')).toBeTruthy();
+  });
+
+  it('nome repetido: o botão passa a Voltar a usar mesmo assim e reenvia com confirma_nome e o mesmo id', async () => {
+    gravar.mockRejectedValueOnce(new FalhaDaApi(409, 'nome_repetido'));
+    await abrirParada();
+    await preencher();
+    await revisar();
+    await salvar();
+    expect(texto('Já existe outro remédio com este nome em uso')).toBeTruthy();
+    expect(texto('Confira se não é o mesmo remédio. Com os dois em uso, as doses dos dois aparecem.')).toBeTruthy();
+    await tocarEm(tela().getByRole('button', { name: 'Voltar a usar mesmo assim' }));
+    expect(gravar).toHaveBeenCalledTimes(2);
+    expect(corpo(1).confirma_nome).toBe(true);
+    expect(corpo(1).id).toBe(corpo(0).id);
+    expect(corpo(1).parada).toBe('par/1');
+    expect(corpo(0)).not.toHaveProperty('confirma_nome');
+  });
+
+  it('nome repetido: a confirmação some quando a pessoa revisa de novo', async () => {
+    gravar.mockRejectedValueOnce(new FalhaDaApi(409, 'nome_repetido'));
+    await abrirParada();
+    await preencher();
+    await revisar();
+    await salvar();
+    await botao('Fechar');
+    await escrever(DOSE, '2');
+    await revisar();
+    await salvar();
+    expect(corpo(1)).not.toHaveProperty('confirma_nome');
+  });
+
+  it('remédio em uso depois de resposta: definitivo, leva à ficha', async () => {
+    gravar.mockRejectedValueOnce(new FalhaDaApi(409, 'remedio_em_uso'));
+    await abrirParada();
+    await preencher();
+    await revisar();
+    await salvar();
+    expect(texto('Outra pessoa já voltou a usar este remédio')).toBeTruthy();
+    expect(texto('A sua dose não foi salva. Confira a ficha.')).toBeTruthy();
+    await tocarEm(tela().getByRole('button', { name: 'Ver a ficha' }));
+    expect(mockRoteador.dismissTo).toHaveBeenCalledWith(ROTA_DA_FICHA);
+  });
+
+  it('remédio em uso depois de tentativa sem resposta: texto de tentativa anterior', async () => {
+    gravar.mockRejectedValueOnce(new SemRede()).mockRejectedValueOnce(new FalhaDaApi(409, 'remedio_em_uso'));
+    await abrirParada();
+    await preencher();
+    await revisar();
+    await salvar();
+    await salvar();
+    expect(texto('Este remédio já está em uso')).toBeTruthy();
+    expect(texto('Pode ter sido a sua tentativa anterior. Confira a ficha.')).toBeTruthy();
+    expect(gravar.mock.calls[1][1].id).toBe(gravar.mock.calls[0][1].id);
+  });
+
+  it('remédio parado: definitivo, com texto e leva à ficha', async () => {
+    gravar.mockRejectedValueOnce(new FalhaDaApi(409, 'remedio_parado'));
+    await abrirParada();
+    await preencher();
+    await revisar();
+    await salvar();
+    expect(texto('Este remédio parou de ser usado')).toBeTruthy();
+    expect(texto('A dose e os horários não foram salvos. Confira a ficha.')).toBeTruthy();
+    await tocarEm(tela().getByRole('button', { name: 'Ver a ficha' }));
+    expect(mockRoteador.dismissTo).toHaveBeenCalledWith(ROTA_DA_FICHA);
+  });
+
+  // O reenvio devolve a primeira gravação, que outra pessoa pode ter encerrado no intervalo.
+  it.each([
+    ['parado de novo', async () => ({ ...losartana, prescricoes: [], parada: { ...PARADA, id: 'par/2', prescricoes: [] } }), 'Losartana 50 mg está parado. Confira a ficha.'],
+    ['em uso com outra dose', async () => ({ ...losartana, prescricoes: [fixa], parada: null }), 'Losartana 50 mg já mudou depois da sua tentativa. Confira a ficha.'],
+    ['sem leitura', async () => Promise.reject(new SemRede()), 'A dose de Losartana 50 mg que você salvou já não vale. Confira a ficha.'],
+  ])('a gravação voltou encerrada, com o remédio %s: não diz que voltou', async (_, depois, recado) => {
+    await abrirParada();
+    await preencher();
+    await revisar();
+    gravar.mockImplementationOnce(async (_rota: string, enviado: object) => {
+      ficha = depois as typeof ficha;
+      return { ...fixa, ...enviado, encerrada_em: '2026-12-22T14:00:00Z' };
+    });
+    await salvar();
+    expect(tela().queryByText(/voltou a ser usado/)).toBeNull();
+    expect(texto(recado)).toBeTruthy();
+    expect(mockRoteador.dismissTo).toHaveBeenCalledWith(ROTA_DA_FICHA);
+  });
+
+  it('sem internet: textos atuais, e o botão continua tentando', async () => {
+    gravar.mockRejectedValueOnce(new SemRede());
+    await abrirParada();
+    await preencher();
+    await revisar();
+    await salvar();
+    expect(texto('Não deu para saber se salvou')).toBeTruthy();
+    expect(tela().getByRole('button', { name: 'Tentar de novo' })).toBeTruthy();
   });
 });

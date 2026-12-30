@@ -4,7 +4,8 @@
 -- Todos os relatos de dose do dia, com os anulados: os do horário previsto e os do
 -- fato. A dose das 23h50 dada à 0h10 é da véspera, mas pesa nas pendentes de hoje.
 SELECT sqlc.embed(r), a.nome AS autor_nome, c.nome AS resolvido_por_nome, n.nome AS anulado_por_nome,
-  p.encerrada_em AS prescricao_encerrada_em, p.fim AS prescricao_fim
+  p.encerrada_em AS prescricao_encerrada_em, p.fim AS prescricao_fim,
+  p.criada_em AS prescricao_criada_em
 FROM registros r
 JOIN prescricoes p ON p.paciente_id = r.paciente_id AND p.remedio_id = r.remedio_id AND p.id = r.prescricao_id
 JOIN usuarios a ON a.id = r.autor_id
@@ -27,13 +28,17 @@ WHERE p.paciente_id = sqlc.arg('paciente_id')
 
 -- name: DoseSeNecessarioVigentes :many
 -- A encerrada não vale no dia do encerramento, como na troca com `comecar_agora`. `ate`
--- é o fim do dia no fuso do paciente.
+-- é o fim do dia no fuso do paciente. O remédio parado sai de qualquer dia: a encerrada
+-- hoje ainda valeria na lista de ontem.
 SELECT sqlc.embed(p), m.nome AS remedio_nome, m.unidade, m.via
 FROM prescricoes p
 JOIN remedios m ON m.paciente_id = p.paciente_id AND m.id = p.remedio_id
 WHERE p.paciente_id = sqlc.arg('paciente_id') AND p.tipo = 'se_necessario'
   AND p.inicio <= sqlc.arg('dia')::date AND (p.fim IS NULL OR p.fim >= sqlc.arg('dia')::date)
   AND (p.encerrada_em IS NULL OR p.encerrada_em >= sqlc.arg('ate')::timestamptz)
+  AND NOT EXISTS (
+    SELECT 1 FROM paradas d
+    WHERE d.paciente_id = p.paciente_id AND d.remedio_id = p.remedio_id AND d.voltou_em IS NULL)
 ORDER BY m.nome, p.id;
 
 -- name: DoseUltimas :many

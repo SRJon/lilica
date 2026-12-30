@@ -18,7 +18,7 @@ const ITENS_DE_INICIO = 5;
 const TITULO: Record<Movimento['motivo'], string> = {
   entrada: 'Entrada',
   dose: 'Dose dada',
-  devolucao: 'Dose anulada, voltou ao estoque',
+  devolucao: 'Dose marcada como errada, voltou ao estoque',
   contagem: 'Contagem',
 };
 // O foco por código: na web pede tabIndex, e no Android, elemento acessível.
@@ -59,7 +59,7 @@ export function Movimentos({ remedio, contexto }: { remedio: string; contexto: C
             <View style={estilo.mais}>
               <Botao
                 rotulo="Ver mais"
-                nomeAcessivel="Ver mais na movimentação do estoque"
+                nomeAcessivel="Ver mais em Entradas e saídas"
                 ocupado={consulta.isFetchingNextPage}
                 aoTocar={verMais}
                 testID="movimentos-ver-mais"

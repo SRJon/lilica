@@ -18,6 +18,9 @@ const (
 	TipoPrescricaoAlterada   Tipo = "prescricao_alterada"
 	TipoFrascoVencendo       Tipo = "frasco_vencendo"
 	TipoResumoDoDia          Tipo = "resumo_do_dia"
+	TipoRemedioParado        Tipo = "remedio_parado"
+	TipoRemedioVoltou        Tipo = "remedio_voltou"
+	TipoConferirParada       Tipo = "conferir_parada"
 )
 
 var tipos = []Tipo{
@@ -33,6 +36,9 @@ var tipos = []Tipo{
 	TipoPrescricaoAlterada,
 	TipoFrascoVencendo,
 	TipoResumoDoDia,
+	TipoRemedioParado,
+	TipoRemedioVoltou,
+	TipoConferirParada,
 }
 
 var textos = map[Tipo][2]string{
@@ -45,9 +51,12 @@ var textos = map[Tipo][2]string{
 	TipoReposicaoAberta:      {"Reposição aberta", "Há uma reposição em andamento."},
 	TipoReposicaoParada:      {"Reposição parada", "Uma reposição está parada há três dias. Confira no app."},
 	TipoOcorrenciaImportante: {"Ocorrência importante", "Uma ocorrência importante foi registrada. Confira no app."},
-	TipoPrescricaoAlterada:   {"Remédio ou prescrição", "Houve uma alteração. Confira o histórico no app."},
+	TipoPrescricaoAlterada:   {"Mudança em remédio", "Alguém mudou os dados, a dose ou o horário. Confira o histórico no app."},
 	TipoFrascoVencendo:       {"Frasco vencendo", "Um frasco aberto está perto do vencimento."},
 	TipoResumoDoDia:          {"Resumo do dia", "O resumo de hoje está pronto no app."},
+	TipoRemedioParado:        {"Remédio parado", "Um remédio parou de ser usado. Confira no app antes da próxima dose."},
+	TipoRemedioVoltou:        {"Remédio de volta", "Um remédio voltou a ser usado. Confira no app antes da próxima dose."},
+	TipoConferirParada:       {"Conferir uma dose", "Um remédio voltou a ser usado e há dose sem registro. Confira no app se alguém já deu."},
 }
 
 // Tipos devolve a lista fechada de avisos, na ordem da spec. A cópia impede

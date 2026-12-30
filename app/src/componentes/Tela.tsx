@@ -20,6 +20,8 @@ export interface TelaProps {
   // Linha curta junto do título: nome da pessoa cuidada, ordem da lista.
   apoio?: string;
   apoioAntes?: boolean;
+  // Ação sobre o que o título nomeia. Sem espaço ao lado, desce para baixo dele.
+  aoLadoDoTitulo?: ReactNode;
   // Volta à tela de cima, com o nome dela.
   volta?: { rotulo: string; aoTocar: () => void };
   // Ação principal. No celular, fica fixa embaixo. No computador, vai para o topo à direita, ou para o
@@ -31,7 +33,7 @@ export interface TelaProps {
 }
 
 // Moldura das telas de dentro do app. A ação ocupa o fluxo: nada fica por cima do conteúdo.
-export function Tela({ titulo, apoio, apoioAntes = false, volta, acao, formulario = false, rolagem, children }: TelaProps) {
+export function Tela({ titulo, apoio, apoioAntes = false, aoLadoDoTitulo, volta, acao, formulario = false, rolagem, children }: TelaProps) {
   const { cores } = usarTema();
   const insets = useContext(SafeAreaInsetsContext);
   const barra = usarBarraDoSistema();
@@ -69,7 +71,7 @@ export function Tela({ titulo, apoio, apoioAntes = false, volta, acao, formulari
         >
           {volta ? <Volta rotulo={volta.rotulo} aoTocar={volta.aoTocar} /> : null}
           <View style={estilo.topo}>
-            <Titulo titulo={titulo} apoio={apoio} apoioAntes={apoioAntes} />
+            <Titulo titulo={titulo} apoio={apoio} apoioAntes={apoioAntes} aoLadoDoTitulo={aoLadoDoTitulo} />
             {lugar === 'topo' ? acao : null}
           </View>
           {children}
@@ -101,19 +103,26 @@ function usarRolagem(rolagem: Ref<RolagemDaTela> | undefined) {
   return { lista, conteudo };
 }
 
-function Titulo({ titulo, apoio, apoioAntes }: Pick<TelaProps, 'titulo' | 'apoio' | 'apoioAntes'>) {
+function Titulo({ titulo, apoio, apoioAntes, aoLadoDoTitulo }: Pick<TelaProps, 'titulo' | 'apoio' | 'apoioAntes' | 'aoLadoDoTitulo'>) {
   const linhaDeApoio = apoio ? (
     <Texto papel="menor" cor="texto-2">
       {apoio}
     </Texto>
   ) : null;
-  return (
+  const textos = (
     <View style={estilo.titulo}>
       {apoioAntes ? linhaDeApoio : null}
       <Texto papel="tela" forte>
         {titulo}
       </Texto>
       {apoioAntes ? null : linhaDeApoio}
+    </View>
+  );
+  if (!aoLadoDoTitulo) return textos;
+  return (
+    <View style={estilo.comLado}>
+      {textos}
+      {aoLadoDoTitulo}
     </View>
   );
 }
@@ -194,6 +203,14 @@ const estilo = StyleSheet.create({
   },
   titulo: {
     flexShrink: 1,
+  },
+  comLado: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: tokens.espaco[4],
+    rowGap: tokens.espaco[2],
   },
   acaoNoFim: {
     marginTop: tokens.espaco[6],

@@ -1,10 +1,11 @@
 import * as React from 'react';
 import { Platform } from 'react-native';
 import * as rn from '@testing-library/react-native';
-import { Conta } from './Conta';
+import { FolhaDaAparencia, FolhaDaSaida } from './Conta';
 
 const mockSair = jest.fn();
 const mockDefinir = jest.fn();
+const mockFechar = jest.fn();
 let mockPendentes: object[] = [];
 
 jest.mock('../api/sessao', () => ({ sair: () => mockSair() }));
@@ -18,19 +19,19 @@ jest.mock('../tema/tema', () => {
 
 const tocar = (papel: 'button' | 'radio', nome: string) => rn.fireEvent.press(rn.screen.getByRole(papel, { name: nome }));
 const abrirSaida = async () => {
-  await rn.render(<Conta />);
-  await tocar('button', 'Sair da conta');
+  await rn.render(<FolhaDaSaida aberta aoFechar={mockFechar} />);
 };
 
 beforeEach(() => {
   mockSair.mockReset().mockResolvedValue(undefined);
   mockDefinir.mockReset();
+  mockFechar.mockReset();
   mockPendentes = [];
 });
 
 describe('Conta', () => {
   it('tema: mostra o atual e troca com um toque', async () => {
-    await rn.render(<Conta />);
+    await rn.render(<FolhaDaAparencia aberta aoFechar={mockFechar} />);
     expect(rn.screen.getByRole('radio', { name: 'Igual ao aparelho' })).toBeChecked();
     await tocar('radio', 'Escuro');
     expect(mockDefinir).toHaveBeenCalledWith('escuro');
@@ -42,7 +43,7 @@ describe('Conta', () => {
     expect(rn.screen.queryByText(/não enviado/)).toBeNull();
     await tocar('button', 'Continuar na conta');
     expect(mockSair).not.toHaveBeenCalled();
-    expect(rn.screen.queryByRole('button', { name: 'Sair' })).toBeNull();
+    expect(mockFechar).toHaveBeenCalledTimes(1);
   });
 
   it('sair: toque duplo sai uma vez', async () => {

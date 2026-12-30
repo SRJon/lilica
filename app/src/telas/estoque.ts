@@ -48,7 +48,7 @@ const TETO = BigInt('999999999999');
 const PRIMEIRA_HORA = Date.parse('2020-01-01T00:00:00Z');
 const CENTESIMOS: Record<Fracao, number> = { cheio: 100, tres_quartos: 75, metade: 50, um_quarto: 25, vazio: 0 };
 
-export const TITULOS: Record<Modo, string> = { entrada: 'Dar entrada', contagem: 'Contar estoque', abertura: 'Abrir frasco' };
+export const TITULOS: Record<Modo, string> = { entrada: 'Chegou remédio', contagem: 'Contar o que tem', abertura: 'Abrir frasco' };
 export const NO_RECADO: Record<Modo, string> = { entrada: 'a entrada', contagem: 'a contagem', abertura: 'a abertura' };
 export const QUANTO_HA: Record<Unidade, string> = {
   comprimido: 'Quantos comprimidos há agora',
@@ -165,7 +165,7 @@ export interface Momento {
 }
 
 type Leitura = { erros: Erros } | Pedido;
-const TETO_PASSADO = 'O total ficou grande demais. Confira este número e o tamanho da embalagem no cadastro.';
+const TETO_PASSADO = 'O total ficou grande demais. Confira este número e o tamanho da embalagem nos dados do remédio.';
 
 export function ler(modo: Modo, campos: Campos, ficha: DadosDaFicha, momento: Momento): Leitura {
   if (modo === 'abertura') return lerAbertura(campos, ficha, momento);
@@ -230,8 +230,8 @@ export function ditoDaEntrada(gravada: EntradaGravada, saldo: string, { pedido, 
   const entrou = `${verbo} ${comUnidade(gravada.quantidade, unidade)}`;
   if (!iguais(gravada.quantidade, pedido.total)) {
     const texto = outroPedido
-      ? `A primeira tentativa já tinha salvado: ${entrou.toLowerCase()}. ${PRIMEIRA_FICOU} Conte o estoque para corrigir.`
-      : `${entrou}, e a tela mostrava ${comUnidade(pedido.total, unidade)}. Confira o cadastro e conte o estoque.`;
+      ? `A primeira tentativa já tinha salvado: ${entrou.toLowerCase()}. ${PRIMEIRA_FICOU} Conte o que tem para corrigir.`
+      : `${entrou}, e a tela mostrava ${comUnidade(pedido.total, unidade)}. Confira os dados do remédio e conte o que tem.`;
     return { texto, atraso: true };
   }
   const outroDia = diaEHora(quando, fuso).dia === hoje ? '' : ` Vale para ${momentoEscrito(quando, contexto)}.`;
@@ -259,7 +259,7 @@ export function contadaDe(gravada: ContagemGravada, { pedido, outroPedido, quand
   if (iguais(gravada.quantidade, pedido.total)) return { gravada, quando, aviso: null };
   const aviso = outroPedido
     ? { titulo: 'A primeira tentativa é a que ficou', frase: PRIMEIRA_FICOU }
-    : { titulo: 'O total salvo não é o que a tela mostrava', frase: 'O tamanho da embalagem pode ter mudado no cadastro.' };
+    : { titulo: 'O total salvo não é o que a tela mostrava', frase: 'O tamanho da embalagem pode ter mudado nos dados do remédio.' };
   return { gravada, quando, aviso };
 }
 

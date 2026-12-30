@@ -6,7 +6,6 @@ import { useRouter } from 'expo-router';
 import { FalhaDaApi, type Papel, pedir, usarPaciente } from '../api/cliente';
 import { usarEquipe } from '../api/consultas';
 import { usarSessao } from '../api/sessao';
-import { AtivarAvisos } from '../componentes/AtivarAvisos';
 import { Aviso } from '../componentes/Aviso';
 import { Botao } from '../componentes/Botao';
 import { Estado } from '../componentes/Estado';
@@ -20,7 +19,6 @@ import { diaEHoraPorExtenso } from '../formato/tempo';
 import { usarLetraGrande } from '../tema/escala';
 import { usarTema } from '../tema/tema';
 import { tokens } from '../tema/tokens';
-import { Conta } from './Conta';
 
 type Dados = NonNullable<ReturnType<typeof usarEquipe>['data']>;
 type Membro = Dados['membros'][number];
@@ -416,6 +414,7 @@ export function Equipe() {
   return (
     <Tela
       titulo="Equipe"
+      volta={{ rotulo: 'Mais', aoTocar: () => router.dismissTo('/mais') }}
       acao={
         souResponsavel ? (
           <Botao
@@ -445,12 +444,6 @@ export function Equipe() {
           />
         )}
       </Estado>
-      <View style={estilo.secao}>
-        <Texto papel="titulo">Pessoa cuidada</Texto>
-        <Botao tipo="contorno" rotulo="Dados da pessoa cuidada" aoTocar={() => router.push('/equipe/paciente')} />
-      </View>
-      <AtivarAvisos />
-      <Conta />
       <Folha aberta={painel !== null} titulo={tituloDo(painel)} aoFechar={fechar}>
         <ConteudoDaFolha
           painel={painel}

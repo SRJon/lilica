@@ -157,6 +157,14 @@ const tocar = async (nome: string | RegExp) => {
   await rn.fireEvent.press(botao(nome));
   await passar();
 };
+const comMovimentos = async (dados?: Partial<typeof losartana>) => {
+  await abrir(dados);
+  await tocar(/^Entradas e saídas/);
+};
+const comHistorico = async (dados?: Partial<typeof losartana>) => {
+  await abrir(dados);
+  await tocar(/^Histórico de alterações/);
+};
 const leituras = () => mockPedir.mock.calls.filter(([metodo, rota]) => metodo === 'GET' && rota.includes('/remedios/') && !/\/(alteracoes|movimentos)/.test(rota)).length;
 
 describe('primeira dobra', () => {
@@ -171,13 +179,44 @@ describe('primeira dobra', () => {
     expect(dentro('remedio-ficha-prazo').getByText('6')).toBeTruthy();
     expect(dentro('remedio-ficha-horarios').getByText('8h e 20h')).toBeTruthy();
     const arvore = JSON.stringify(rn.screen.toJSON());
-    expect(arvore.indexOf('remedio-ficha-horarios')).toBeLessThan(arvore.indexOf('Contar estoque'));
-    expect(arvore.indexOf('Contar estoque')).toBeLessThan(arvore.indexOf('remedio-ficha-prescricoes'));
+    expect(arvore.indexOf('remedio-ficha-horarios')).toBeLessThan(arvore.indexOf('O que você quer fazer?'));
+    expect(arvore.indexOf('O que você quer fazer?')).toBeLessThan(arvore.indexOf('remedio-ficha-prescricoes'));
+  });
+
+  it.each([
+    ['Chegou remédio', 'estoque?modo=entrada'],
+    ['Contar o que tem', 'estoque?modo=contagem'],
+    ['Mudar dose ou horário', 'prescricao?prescricao=pre%2F1'],
+    ['Corrigir nome ou dados', 'cadastro'],
+    ['Editar nome ou dados', 'cadastro'],
+  ])('%s leva à tela da tarefa', async (nome, caminho) => {
+    await abrir();
+    await tocar(nome);
+    expect(mockRoteador.push.mock.calls).toEqual([[`/remedios/rem%2F1/${caminho}`]]);
+  });
+
+  it('a ficha não tem ação fixa no rodapé', async () => {
+    await abrir();
+    expect(rn.screen.queryByTestId('rodape')).toBeNull();
+  });
+
+  it('entradas e histórico nascem recolhidos; dose para conferir e orientação, não', async () => {
+    await abrir({ prescricoes: [variavel], doses_a_conferir: [{ registro_id: 'r', prescricao_id: 'pre/1', prevista_para: '2026-12-22T11:00:00Z' }] });
+    expect(rn.screen.getByTestId('remedio-ficha-conferir')).toBeTruthy();
+    expect(dentro('remedio-ficha-orientacao').getByText(variavel.orientacao)).toBeTruthy();
+    for (const nome of [/^Entradas e saídas/, /^Histórico de alterações/]) {
+      expect(botao(nome).props['aria-expanded'] ?? botao(nome).props.accessibilityState?.expanded).toBe(false);
+      await tocar(nome);
+      expect(botao(nome).props['aria-expanded'] ?? botao(nome).props.accessibilityState?.expanded).toBe(true);
+    }
+    expect(rn.screen.getByTestId('remedio-ficha-alteracao')).toBeTruthy();
+    await tocar(/^Histórico de alterações/);
+    expect(rn.screen.queryByTestId('remedio-ficha-alteracao')).toBeNull();
   });
 
   it('saldo negativo pede a contagem', async () => {
     await abrir({ saldo: '-3', dias_restantes: 0 });
-    expect(rn.screen.getByText('Saldo negativo de 3 comprimidos. Conte o estoque.')).toBeTruthy();
+    expect(rn.screen.getByText('Saldo negativo de 3 comprimidos. Conte o que tem.')).toBeTruthy();
   });
 
   it('só se necessário conta em doses e mostra os limites', async () => {
@@ -191,8 +230,8 @@ describe('primeira dobra', () => {
 
   it('sem prescrição, a ação cadastra uma', async () => {
     await abrir({ prescricoes: [] });
-    expect(dentro('remedio-ficha-horarios').getByText('Sem prescrição em vigor')).toBeTruthy();
-    await tocar('Cadastrar prescrição');
+    expect(dentro('remedio-ficha-horarios').getByText('Nenhuma dose em vigor')).toBeTruthy();
+    await tocar('Cadastrar dose e horários');
     expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/rem%2F1/prescricao?modo=nova');
   });
 
@@ -236,7 +275,7 @@ describe('dose para conferir', () => {
   });
 });
 
-describe('movimentação do estoque', () => {
+describe('entradas e saídas', () => {
   const movimento = (id: string, mais: object = {}) => ({
     id,
     motivo: 'dose',
@@ -259,13 +298,13 @@ describe('movimentação do estoque', () => {
       ],
       proximo_cursor: null,
     });
-    await abrir();
+    await comMovimentos();
     const linhas = rn.screen.getAllByTestId('movimento').map((linha) => rn.within(linha).getAllByText(/./).map((texto) => texto.props.children));
     expect(linhas).toEqual([
       ['Dose a mais', 'Ana, 22 de dezembro, às 8h05', '\u22121 comprimido', 'Saldo: 5 comprimidos'],
       ['Dose dada', 'Ana, 22 de dezembro, às 8h05', '\u22121 comprimido', 'Saldo: \u22122,5 comprimidos'],
       ['Contagem', 'Ana, 22 de dezembro, às 8h05', '7 comprimidos'],
-      ['Dose anulada, voltou ao estoque', 'Ana, 22 de dezembro, às 8h05', '+0,5 comprimido', 'Saldo: 30,5 comprimidos'],
+      ['Dose marcada como errada, voltou ao estoque', 'Ana, 22 de dezembro, às 8h05', '+0,5 comprimido', 'Saldo: 30,5 comprimidos'],
       ['Entrada', 'Ana, 22 de dezembro, às 8h05', '+30 comprimidos', 'Saldo: 30 comprimidos'],
     ]);
     expect(rn.screen.queryByTestId('movimentos-ver-mais')).toBeNull();
@@ -275,13 +314,13 @@ describe('movimentação do estoque', () => {
     const pagina = (de: number, ate: number) => Array.from({ length: ate - de }, (_, i) => movimento(`m${de + i}`));
     movimentos = async (rota) =>
       rota.includes('cursor=c2') ? { itens: pagina(8, 10), proximo_cursor: null } : { itens: pagina(0, 8), proximo_cursor: 'c2' };
-    await abrir();
+    await comMovimentos();
     const linhas = () => rn.screen.getAllByTestId('movimento').length;
     expect(linhas()).toBe(5);
-    await tocar('Ver mais na movimentação do estoque');
+    await tocar('Ver mais em Entradas e saídas');
     expect(linhas()).toBe(8);
     expect(mockFocar).toHaveBeenCalledTimes(1);
-    await tocar('Ver mais na movimentação do estoque');
+    await tocar('Ver mais em Entradas e saídas');
     await passar();
     expect(linhas()).toBe(10);
     expect(mockFocar).toHaveBeenCalledTimes(2);
@@ -321,13 +360,13 @@ describe('prescricao', () => {
     await abrir({ prescricoes: [antiga, nova] });
     expect(rn.screen.getByText('Trocada. Vale até 22 de dezembro')).toBeTruthy();
     expect(rn.screen.getByText('Começa em 23 de dezembro')).toBeTruthy();
-    await tocar('Alterar prescrição');
+    await tocar('Mudar dose ou horário');
     expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/rem%2F1/prescricao?prescricao=pre%2F2');
   });
 
   it('com duas que podem mudar, pergunta qual', async () => {
     await abrir({ prescricoes: [fixa, { ...nova, inicio: '2026-12-02', horarios: ['14:00'], dias_semana: [3, 1] }] });
-    await tocar('Alterar prescrição');
+    await tocar('Mudar dose ou horário');
     expect(mockRoteador.push).not.toHaveBeenCalled();
     await tocar('2 comprimidos, 14h, segunda e quarta');
     expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/rem%2F1/prescricao?prescricao=pre%2F2');
@@ -343,7 +382,7 @@ describe('prescricao', () => {
 
 describe('historico', () => {
   it('mostra autor, hora no fuso do paciente, motivo, valor antigo e valor novo', async () => {
-    await abrir();
+    await comHistorico();
     const item = dentro('remedio-ficha-alteracao');
     for (const texto of ['Ana', '18 de dezembro, às 15h20', 'Motivo: O médico reduziu.', 'Dose', 'era 2 comprimidos', 'agora 1 comprimido']) {
       expect(item.getByText(texto)).toBeTruthy();
@@ -353,7 +392,7 @@ describe('historico', () => {
 
   it('no cadastro, não mostra o motivo interno', async () => {
     alteracoes = async () => ({ itens: [{ ...troca, item_tipo: 'remedio', motivo: 'cadastro', valor_antigo: null }] });
-    await abrir();
+    await comHistorico();
     expect(rn.screen.getByText('Remédio cadastrado')).toBeTruthy();
     expect(rn.screen.queryByText(/Motivo: /)).toBeNull();
   });
@@ -383,7 +422,7 @@ describe('historico', () => {
 
   it('mostra dez, e Ver mais traz o resto com o foco no primeiro novo', async () => {
     alteracoes = async () => ({ itens: Array.from({ length: 31 }, (_, i) => ({ ...troca, id: `alt${i}` })) });
-    await abrir();
+    await comHistorico();
     expect(rn.screen.getAllByTestId('remedio-ficha-alteracao')).toHaveLength(10);
     expect(mockFocar).not.toHaveBeenCalled();
     await tocar(/^Ver mais/);
@@ -395,14 +434,14 @@ describe('historico', () => {
     alteracoes = async () => {
       throw new FalhaDaApi(500, 'erro_interno');
     };
-    await abrir();
+    await comHistorico();
     expect(rn.screen.getByText('Não deu para carregar')).toBeTruthy();
     expect(rn.screen.getByTestId('remedio-ficha-saldo')).toBeTruthy();
   });
 });
 
 describe('voltar', () => {
-  const VOLTAR = 'Voltar à prescrição anterior';
+  const VOLTAR = 'Voltar à dose e horários de antes';
   const preencher = async () => {
     await tocar(VOLTAR);
     await rn.fireEvent.changeText(rn.screen.getByTestId('remedio-ficha-volta-motivo'), ' Remédio errado ');
@@ -415,10 +454,10 @@ describe('voltar', () => {
 
   it('a cuidadora vê a mesma ficha, sem a volta', async () => {
     mockPaciente.papel = 'cuidadora';
-    await abrir();
+    await comHistorico();
     expect(rn.screen.queryByRole('button', { name: VOLTAR })).toBeNull();
-    expect(botao('Alterar prescrição')).toBeTruthy();
-    expect(botao('Alterar cadastro')).toBeTruthy();
+    expect(botao('Mudar dose ou horário')).toBeTruthy();
+    expect(botao('Corrigir nome ou dados')).toBeTruthy();
     expect(rn.screen.getByTestId('remedio-ficha-alteracao')).toBeTruthy();
   });
 
@@ -449,7 +488,7 @@ describe('voltar', () => {
       ['/api/pacientes/pac%2F1/prescricoes/pre%2F1/voltar', { id: expect.any(String), motivo: 'Remédio errado' }],
     ]);
     expect(folhaAberta()).toBe(false);
-    expect(rn.screen.getByText('A prescrição anterior vale a partir de amanhã')).toBeTruthy();
+    expect(rn.screen.getByText('A dose e os horários de antes valem a partir de amanhã')).toBeTruthy();
     expect(leituras()).toBeGreaterThan(antes);
   });
 
@@ -458,7 +497,7 @@ describe('voltar', () => {
     await abrir();
     await preencher();
     await enviar();
-    expect(rn.screen.getByText('A prescrição anterior vale a partir de 22 de dezembro')).toBeTruthy();
+    expect(rn.screen.getByText('A dose e os horários de antes valem a partir de 22 de dezembro')).toBeTruthy();
   });
 
   it('a data de fim da anterior volta junto, e a folha diz', async () => {
@@ -475,7 +514,7 @@ describe('voltar', () => {
     await tocar(VOLTAR);
     expect(rn.screen.queryByText('atual 1 comprimido')).toBeNull();
     // Sem saber para qual dose volta, não há o que confirmar.
-    expect(rn.screen.getByText('Não deu para ler a prescrição anterior')).toBeTruthy();
+    expect(rn.screen.getByText('Não deu para ler a dose e os horários de antes')).toBeTruthy();
     expect(folhaAberta()).toBe(false);
   });
 
@@ -484,7 +523,7 @@ describe('voltar', () => {
     alteracoes = async () => ({ itens: [{ ...troca, valor_antigo: { ...regra, id: 'pre/0', inicio: '2026-12-23' }, valor_novo: { ...regra, id: 'pre/1', inicio: '2026-12-22' } }] });
     await abrir();
     await tocar(VOLTAR);
-    expect(rn.screen.getByText('O histórico não mostra diferença entre as duas prescrições. Se algo precisa mudar, use Alterar prescrição.')).toBeTruthy();
+    expect(rn.screen.getByText('O histórico não mostra diferença entre as duas. Se algo precisa mudar, use Mudar dose ou horário.')).toBeTruthy();
     expect(rn.screen.queryByRole('button', { name: 'Ler de novo' })).toBeNull();
     expect(folhaAberta()).toBe(false);
   });
@@ -527,7 +566,7 @@ describe('voltar', () => {
     await enviar();
     await rn.fireEvent.changeText(rn.screen.getByTestId('remedio-ficha-volta-motivo'), 'Outro motivo');
     await enviar();
-    expect(rn.screen.getByText('A prescrição anterior vale a partir de amanhã. Confira no histórico qual motivo ficou.')).toBeTruthy();
+    expect(rn.screen.getByText('A dose e os horários de antes valem a partir de amanhã. Confira no histórico qual motivo ficou.')).toBeTruthy();
   });
 
   it('prescrição desatualizada: avisa, atualiza a ficha e não reenvia', async () => {
@@ -539,7 +578,7 @@ describe('voltar', () => {
     ficha = async () => ({ ...losartana, prescricoes: [] });
     await enviar();
     await passar();
-    expect(rn.screen.getByText('Outra pessoa já alterou esta prescrição')).toBeTruthy();
+    expect(rn.screen.getByText('Outra pessoa já mudou esta dose')).toBeTruthy();
     expect(leituras()).toBeGreaterThan(antes);
     await enviar();
     expect(voltar).toHaveBeenCalledTimes(1);
@@ -548,8 +587,8 @@ describe('voltar', () => {
 
   it.each([
     [new FalhaDaApi(422, 'entrada_invalida', 'motivo'), 'O servidor não aceitou este motivo. Confira e tente de novo.'],
-    [new FalhaDaApi(422, 'entrada_invalida', 'prescricao'), 'Não há prescrição anterior'],
-    [new FalhaDaApi(422, 'entrada_invalida', 'fim'), 'A prescrição anterior não vale depois de hoje'],
+    [new FalhaDaApi(422, 'entrada_invalida', 'prescricao'), 'Não há dose nem horário de antes'],
+    [new FalhaDaApi(422, 'entrada_invalida', 'fim'), 'A dose de antes não vale depois de hoje'],
     [new FalhaDaApi(403, 'papel_insuficiente'), 'Só o responsável pode voltar'],
   ])('recusa %#: diz o motivo certo', async (recusa, texto) => {
     voltar.mockRejectedValue(recusa);

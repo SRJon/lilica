@@ -15,11 +15,11 @@ export const AcimaDaNavegacao = createContext(false);
 // Fora das abas não há menu lateral no computador: um toque nele sairia do formulário sem a confirmação.
 export const DentroDasAbas = createContext(false);
 
-const DESTINOS: { rota: '/' | '/linha-do-tempo' | '/remedios' | '/equipe'; rotulo: string; icone: NomeIcone; peso: number }[] = [
+const DESTINOS: { rota: '/' | '/linha-do-tempo' | '/remedios' | '/mais'; rotulo: string; icone: NomeIcone; peso: number }[] = [
   { rota: '/', rotulo: 'Hoje', icone: 'hoje', peso: 0.85 },
   { rota: '/linha-do-tempo', rotulo: 'Linha do tempo', icone: 'linhaDoTempo', peso: 1.65 },
   { rota: '/remedios', rotulo: 'Remédios', icone: 'dose', peso: 1.15 },
-  { rota: '/equipe', rotulo: 'Equipe', icone: 'equipe', peso: 0.95 },
+  { rota: '/mais', rotulo: 'Mais', icone: 'outros', peso: 0.95 },
 ];
 
 // Ocupa o fluxo: embaixo no celular, na lateral no computador.

@@ -222,15 +222,19 @@
     },
     "remedio-ficha": {
       "rota": "/remedios/11111111-1111-4111-8111-111111111111",
-      "papel": "manter a prescrição",
+      "papel": "achar a tarefa do remédio",
       "esperar": "[data-testid=\"remedio-ficha-saldo\"]",
       "acao_principal": [
-        "[data-testid=\"remedio-ficha-acao\"]"
+        "[data-testid=\"remedio-ficha-entrada\"]"
       ],
       "primeira_dobra": [
+        "[data-testid=\"remedio-ficha-editar\"]",
         "[data-testid=\"remedio-ficha-saldo\"]",
         "[data-testid=\"remedio-ficha-prazo\"]",
-        "[data-testid=\"remedio-ficha-horarios\"]"
+        "[data-testid=\"remedio-ficha-horarios\"]",
+        "[data-testid=\"remedio-ficha-contagem\"]",
+        "[data-testid=\"remedio-ficha-acao\"]",
+        "[data-testid=\"remedio-ficha-corrigir\"]"
       ],
       "essencial": [
         "[data-testid=\"remedio-ficha-saldo\"]",
@@ -312,6 +316,23 @@
         "[data-testid=\"reposicao-vazia\"]"
       ]
     },
+    "mais": {
+      "rota": "/mais",
+      "papel": "achar equipe, avisos e conta",
+      "esperar": "[data-testid=\"mais-avisos\"]",
+      "primeira_dobra": [
+        "[data-testid=\"mais-equipe\"]",
+        "[data-testid=\"mais-avisos\"]",
+        "[data-testid=\"mais-sair\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"mais-equipe\"]",
+        "[data-testid=\"mais-avisos\"]",
+        "[data-testid=\"mais-pessoa\"]",
+        "[data-testid=\"mais-aparencia\"]",
+        "[data-testid=\"mais-sair\"]"
+      ]
+    },
     "equipe": {
       "rota": "/equipe",
       "papel": "controlar acesso",
@@ -345,6 +366,80 @@
         "[data-testid=\"paciente-dados-alergias\"]",
         "[data-testid=\"paciente-dados-exportar\"]",
         "[data-testid=\"paciente-dados-apagar\"]"
+      ]
+    },
+    "remedio-parado": {
+      "rota": "/remedios/66666666-6666-4666-8666-666666666666?cenario=parado",
+      "papel": "entender a parada e desfazer",
+      "esperar": "[data-testid=\"remedio-parado\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-parado-desfazer\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-parado\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-parado\"]",
+        "[data-testid=\"remedio-parado-voltar\"]",
+        "[data-testid=\"remedio-ficha-sem-registro\"]"
+      ]
+    },
+    "remedio-parado-prazo": {
+      "rota": "/remedios/55555555-5555-4555-8555-555555555555?cenario=parado",
+      "papel": "voltar a usar depois do prazo",
+      "esperar": "[data-testid=\"remedio-parado\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-parado-voltar\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-parado\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-parado\"]"
+      ]
+    },
+    "remedio-voltar": {
+      "rota": "/remedios/66666666-6666-4666-8666-666666666666/prescricao?modo=voltar&cenario=parado",
+      "papel": "voltar a usar com dose nova",
+      "esperar": "[data-testid=\"remedio-prescricao-antes\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-prescricao-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-prescricao-antes\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-prescricao-antes\"]"
+      ]
+    },
+    "remedios-parados": {
+      "rota": "/remedios?cenario=parado",
+      "papel": "consultar os em uso e achar os parados",
+      "esperar": "[data-testid=\"remedios-item\"]",
+      "acao_principal": [
+        "[data-testid=\"remedios-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedios-item\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedios-item\"]",
+        "[data-testid=\"remedios-parados\"]"
+      ]
+    },
+    "hoje-parado": {
+      "rota": "/?cenario=parado",
+      "papel": "saber o que parou",
+      "esperar": "[data-testid=\"hoje-plantao\"]",
+      "acao_principal": [
+        "[data-testid=\"hoje-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"hoje-parado\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"hoje-plantao\"]",
+        "[data-testid=\"hoje-parado\"]"
       ]
     }
   }

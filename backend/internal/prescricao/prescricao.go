@@ -20,6 +20,7 @@ import (
 	"github.com/SRJon/lilica/backend/internal/agenda"
 	"github.com/SRJon/lilica/backend/internal/estoque"
 	"github.com/SRJon/lilica/backend/internal/historico"
+	"github.com/SRJon/lilica/backend/internal/parada"
 	"github.com/SRJon/lilica/backend/internal/reposicao"
 	"github.com/SRJon/lilica/backend/internal/repository"
 	"github.com/SRJon/lilica/backend/internal/web"
@@ -134,28 +135,63 @@ func (r regra) linha() repository.Prescricao {
 type relogio func() time.Time
 
 // criar abre uma série que vale desde hoje, sem os horários que já passaram.
-// Repetir o id devolve a prescrição gravada, com `criada` falso (RF-07).
-func criar(ctx context.Context, tx pgx.Tx, m acesso.Membro, remedio, id uuid.UUID, r regra, agora relogio) (l repository.PrescricaoLerRow, criada bool, err error) {
+// Repetir o id devolve a prescrição gravada, com `criada` falso (RF-07 e RF-62).
+// Com parada no pedido, a volta e a dose entram juntas (RF-47).
+func criar(ctx context.Context, tx pgx.Tx, m acesso.Membro, remedio uuid.UUID, e entradaNova, agora relogio) (l repository.PrescricaoLerRow, criada bool, err error) {
 	if _, err := estoque.Travar(ctx, tx, m.Paciente, remedio); err != nil {
 		return l, false, err
 	}
-	l, achou, err := procurarRepetida(ctx, tx, m, id, func(p repository.PrescricaoLerRow) bool {
+	l, achou, err := procurarRepetida(ctx, tx, m, e.ID, func(p repository.PrescricaoLerRow) bool {
 		return p.AnteriorID == nil && p.Prescricao.RemedioID == remedio
 	})
 	if err != nil || achou {
 		return l, false, err
 	}
 	instante := agora()
-	nova := r.linha()
-	nova.ID, nova.SerieID, nova.RemedioID = id, id, remedio
+	registrar := historico.Gravar
+	if e.Parada == nil {
+		err = recusarParado(ctx, tx, m.Paciente, remedio)
+	} else {
+		// A volta tem push próprio, e o cadastro da dose não gera outro.
+		registrar = historico.GravarSemAviso
+		err = voltarAoUso(ctx, tx, m, remedio, e, instante)
+	}
+	if err != nil {
+		return l, false, err
+	}
+	nova := e.regra.linha()
+	nova.ID, nova.SerieID, nova.RemedioID = e.ID, e.ID, remedio
 	nova.Inicio = diaCivil(instante, m.Fuso)
-	if r.Tipo != agenda.SeNecessario {
+	if e.Tipo != agenda.SeNecessario {
 		if nova.HorariosPrimeiroDia, err = porVir(nova, instante, m.Fuso); err != nil {
 			return l, false, err
 		}
 	}
-	l, err = gravar(ctx, tx, m, nova, nil, "", instante)
+	l, err = gravar(ctx, tx, m, nova, nil, "", instante, registrar)
 	return l, err == nil, err
+}
+
+// recusarParado volta 409 se o remédio tem parada aberta (RF-48). Chame com ele travado.
+func recusarParado(ctx context.Context, tx pgx.Tx, paciente, remedio uuid.UUID) error {
+	aberta, err := parada.Aberta(ctx, tx, paciente, remedio)
+	if err != nil {
+		return err
+	}
+	if aberta != nil {
+		return web.Falha(http.StatusConflict, "remedio_parado", "")
+	}
+	return nil
+}
+
+// voltarAoUso encerra a parada do pedido. Se a dose for recusada depois, a transação
+// desfaz a volta.
+func voltarAoUso(ctx context.Context, tx pgx.Tx, m acesso.Membro, remedio uuid.UUID, e entradaNova, agora time.Time) error {
+	p, err := parada.ParaVoltar(ctx, tx, m, remedio, *e.Parada)
+	if err != nil {
+		return err
+	}
+	confirmado := e.ConfirmaNome != nil && *e.ConfirmaNome
+	return parada.Voltar(ctx, tx, m, parada.Volta{Parada: p, ConfirmaNome: confirmado, Agora: agora})
 }
 
 // porVir devolve os horários de hoje que ainda não passaram.
@@ -199,9 +235,12 @@ func ler(ctx context.Context, tx pgx.Tx, paciente, id uuid.UUID) (repository.Pre
 	return l, nil
 }
 
+// registro é historico.Gravar ou historico.GravarSemAviso.
+type registro func(context.Context, pgx.Tx, acesso.Membro, historico.Alteracao) error
+
 // gravar insere a prescrição, grava o histórico e reavalia a reposição. Antiga
 // nula é cadastro.
-func gravar(ctx context.Context, tx pgx.Tx, m acesso.Membro, nova repository.Prescricao, antiga *repository.PrescricaoLerRow, motivo string, agora time.Time) (repository.PrescricaoLerRow, error) {
+func gravar(ctx context.Context, tx pgx.Tx, m acesso.Membro, nova repository.Prescricao, antiga *repository.PrescricaoLerRow, motivo string, agora time.Time, registrar registro) (repository.PrescricaoLerRow, error) {
 	var l repository.PrescricaoLerRow
 	if nova.Fim != nil && nova.Fim.Before(nova.Inicio) {
 		return l, campoInvalido("fim")
@@ -228,7 +267,7 @@ func gravar(ctx context.Context, tx pgx.Tx, m acesso.Membro, nova repository.Pre
 	if antiga != nil {
 		a.Item, a.Antigo = antiga.Prescricao.ID, paraContrato(*antiga)
 	}
-	if err := historico.Gravar(ctx, tx, m, a); err != nil {
+	if err := registrar(ctx, tx, m, a); err != nil {
 		return l, err
 	}
 	return l, reposicao.Avaliar(ctx, tx, m.Paciente, nova.RemedioID, agora)

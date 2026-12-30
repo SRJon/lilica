@@ -153,7 +153,7 @@ export function DadosDoPaciente() {
   return (
     <Tela
       titulo="Dados da pessoa cuidada"
-      volta={{ rotulo: 'Equipe', aoTocar: () => router.dismissTo('/equipe') }}
+      volta={{ rotulo: 'Mais', aoTocar: () => router.dismissTo('/mais') }}
       formulario
       acao={
         edita && consulta.data ? (

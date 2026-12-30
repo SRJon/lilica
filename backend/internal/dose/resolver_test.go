@@ -972,7 +972,7 @@ func TestHTTPDoDia(t *testing.T) {
 		return objeto{
 			"prescricao_id": v.prescricao.String(), "remedio_id": v.remedio.String(), "remedio_nome": remedioNome, "unidade": "comprimido", "via": "oral",
 			"tipo": "fixa", "quantidade": "0.5", "orientacao": "Depois do café", "prevista_para": texto(v.as(hora, 0)), "situacao": situacao,
-			"ultimo_local": local, "registros": append([]any{}, registros...),
+			"conferir_por": nil, "ultimo_local": local, "registros": append([]any{}, registros...),
 		}
 	}
 	dia := func(doses ...any) objeto {

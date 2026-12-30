@@ -114,7 +114,7 @@ func (q *Queries) PrescricaoInserir(ctx context.Context, arg PrescricaoInserirPa
 
 const prescricaoLer = `-- name: PrescricaoLer :one
 
-SELECT p.id, p.paciente_id, p.remedio_id, p.serie_id, p.tipo, p.quantidade, p.horarios, p.horarios_primeiro_dia, p.dias_semana, p.inicio, p.fim, p.encerrada_em, p.substituida_por, p.intervalo_minimo_min, p.maximo_dia, p.orientacao, p.referencia_dia, p.autor_id, p.criada_em, p.fim_previsto, u.nome AS autor_nome, a.id AS anterior_id
+SELECT p.id, p.paciente_id, p.remedio_id, p.serie_id, p.tipo, p.quantidade, p.horarios, p.horarios_primeiro_dia, p.dias_semana, p.inicio, p.fim, p.encerrada_em, p.substituida_por, p.intervalo_minimo_min, p.maximo_dia, p.orientacao, p.referencia_dia, p.autor_id, p.criada_em, p.fim_previsto, p.parada_id, u.nome AS autor_nome, a.id AS anterior_id
 FROM prescricoes p
 JOIN usuarios u ON u.id = p.autor_id
 LEFT JOIN prescricoes a ON a.paciente_id = p.paciente_id AND a.remedio_id = p.remedio_id AND a.substituida_por = p.id
@@ -158,6 +158,7 @@ func (q *Queries) PrescricaoLer(ctx context.Context, arg PrescricaoLerParams) (P
 		&i.Prescricao.AutorID,
 		&i.Prescricao.CriadaEm,
 		&i.Prescricao.FimPrevisto,
+		&i.Prescricao.ParadaID,
 		&i.AutorNome,
 		&i.AnteriorID,
 	)

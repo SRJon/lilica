@@ -3,6 +3,7 @@ import { AppState, Keyboard, Platform, Pressable, StyleSheet, View, type TextInp
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { FalhaDaApi, pedir, usarPaciente } from '../api/cliente';
+import type { components } from '../api/tipos';
 import { deixaDuvida } from '../api/duvida';
 import { usarFila, type EnvioNaFila } from '../api/fila';
 import { usarDoses } from '../api/consultas';
@@ -69,9 +70,12 @@ import {
   type Regra,
   type Tipo,
 } from './prescricao';
+import { paradaDe, type ParadaDaFicha } from './parada';
 
+type NovaPrescricao = components['schemas']['NovaPrescricao'];
 type Alterar = (parcial: Partial<Campos>) => void;
-type Falha = { titulo: string; frase: string; definitiva?: boolean };
+// `verFicha`: não há o que corrigir aqui. `confirma`: a pessoa pode seguir mesmo com o outro remédio.
+type Falha = { titulo: string; frase: string; definitiva?: boolean; verFicha?: boolean; confirma?: boolean };
 type Focavel = { focus(): void };
 type Leitura = { estado: 'esperando' | 'falhou' | 'pronta'; dadas: Dada[]; tentar: () => void };
 // O que a pessoa conferiu. O envio leva exatamente isto.
@@ -94,7 +98,7 @@ const ATE: OpcaoRadio<'continuo' | 'data'>[] = [
 const EM_UNIDADE = { comprimido: 'comprimidos', gota: 'gotas', ml: 'ml', ui: 'UI' } as const;
 const DIAS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 
-const NADA_MUDOU: Falha = { titulo: 'Nada mudou', frase: 'A prescrição está igual à atual. Altere um campo antes de revisar.' };
+const NADA_MUDOU: Falha = { titulo: 'Nada mudou', frase: 'A dose e os horários estão iguais aos atuais. Mude um campo antes de revisar.' };
 const DIA_VIROU: Falha = { titulo: 'O dia virou', frase: 'Hoje já é outro dia. Confira quando começa e revise de novo.' };
 const SEM_AS_DOSES: Falha = {
   titulo: 'Faltam as doses de hoje',
@@ -111,9 +115,13 @@ const rotaDaFicha = (remedio: string) => `/remedios/${encodeURIComponent(remedio
 const rotaDaPrescricao = (remedio: string, id: string) => `${rotaDaFicha(remedio)}/prescricao?prescricao=${encodeURIComponent(id)}` as const;
 
 // A escolha é da primeira leitura: consulta nova não troca o formulário aberto.
-export function AbrirPrescricao({ ficha, pedida, nova }: { ficha: DadosDaFicha; pedida?: string; nova: boolean }) {
+export function AbrirPrescricao({ ficha, pedida, nova, voltar = false }: { ficha: DadosDaFicha; pedida?: string; nova: boolean; voltar?: boolean }) {
   const { fuso } = usarPaciente();
+  const [parada] = useState(() => paradaDe(ficha));
   const [aberta] = useState(() => abertura(ficha, pedida, nova, diaAtual(fuso)));
+  // Em remédio parado, toda dose nova é uma volta. Nenhuma das antigas vale, então não há horário repetido.
+  if (parada) return <FormPrescricao ficha={{ ...ficha, prescricoes: [] }} parada={parada} />;
+  if (voltar) return <JaEmUso ficha={ficha} />;
   if (aberta.modo === 'trocada') return <PrescricaoTrocada ficha={ficha} atual={aberta.atual} />;
   return <FormPrescricao ficha={ficha} atual={aberta.modo === 'alterar' ? aberta.alvo : undefined} />;
 }
@@ -123,15 +131,15 @@ function PrescricaoTrocada({ ficha, atual }: { ficha: DadosDaFicha; atual?: Pres
   const roteador = useRouter();
   const voltar = () => roteador.dismissTo(rotaDaFicha(ficha.id));
   return (
-    <Tela titulo="Alterar prescrição" apoio={ficha.nome} volta={{ rotulo: 'Ficha do remédio', aoTocar: voltar }}>
+    <Tela titulo="Mudar dose ou horário" apoio={ficha.nome} volta={{ rotulo: 'Ficha do remédio', aoTocar: voltar }}>
       <View testID="remedio-prescricao-trocada" style={estilo.grupo}>
         <Texto papel="titulo" forte>
-          Esta prescrição já foi trocada
+          Esta dose já foi trocada
         </Texto>
         {atual ? (
           <>
             <Texto papel="base">{oQueVale(atual, { unidade: ficha.unidade, fuso, hoje: diaAtual(fuso) })}</Texto>
-            <Botao tipo="cheio" rotulo="Alterar a prescrição atual" aoTocar={() => roteador.replace(rotaDaPrescricao(ficha.id, atual.id))} />
+            <Botao tipo="cheio" rotulo="Mudar a dose atual" aoTocar={() => roteador.replace(rotaDaPrescricao(ficha.id, atual.id))} />
           </>
         ) : (
           <>
@@ -144,13 +152,49 @@ function PrescricaoTrocada({ ficha, atual }: { ficha: DadosDaFicha; atual?: Pres
   );
 }
 
+function JaEmUso({ ficha }: { ficha: DadosDaFicha }) {
+  const roteador = useRouter();
+  const voltar = () => roteador.dismissTo(rotaDaFicha(ficha.id));
+  return (
+    <Tela titulo="Voltar a usar" apoio={ficha.nome} volta={{ rotulo: 'Ficha do remédio', aoTocar: voltar }}>
+      <View testID="remedio-prescricao-em-uso" style={estilo.grupo}>
+        <Texto papel="titulo" forte>
+          Este remédio já está em uso
+        </Texto>
+        <Texto papel="base">Veja na ficha a dose e os horários que valem agora.</Texto>
+        <Botao tipo="cheio" rotulo="Ver a ficha" aoTocar={voltar} />
+      </View>
+    </Tela>
+  );
+}
+
+// Só para leitura: copiar a dose de antes seria o app sugerindo dose.
+function DoseDeAntes({ parada, contexto }: { parada: ParadaDaFicha; contexto: Contexto }) {
+  if (parada.prescricoes.length === 0) return null;
+  return (
+    <View testID="remedio-prescricao-antes">
+      <Texto papel="menor" cor="texto-2">
+        Dose de antes
+      </Texto>
+      {parada.prescricoes.map((prescricao) => (
+        <Texto key={prescricao.id} papel="base" forte>
+          {resumoDe(prescricao, contexto)}
+        </Texto>
+      ))}
+      <Texto papel="base">Copie da receita a dose de agora.</Texto>
+    </View>
+  );
+}
+
 export interface FormPrescricaoProps {
   ficha: DadosDaFicha;
   // Presente na alteração.
   atual?: Prescricao;
+  // Presente na volta de um remédio parado: a dose nova encerra a parada.
+  parada?: ParadaDaFicha;
 }
 
-export function FormPrescricao({ ficha, atual }: FormPrescricaoProps) {
+export function FormPrescricao({ ficha, atual, parada }: FormPrescricaoProps) {
   const { fuso } = usarPaciente();
   const roteador = useRouter();
   const mostraRecado = usarRecado();
@@ -161,7 +205,7 @@ export function FormPrescricao({ ficha, atual }: FormPrescricaoProps) {
   const [campos, setCampos] = useState(partida);
   const [erros, setErros] = useState<Erros>({});
   const foco = usarFocoDoFormulario(campos.tipo);
-  const envio = usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirDia, foco, setErros, setCampos, setPartida });
+  const envio = usarEnvio({ ficha, atual, parada, campos, partida, contexto, leitura, conferirDia, foco, setErros, setCampos, setPartida });
   // Para onde ir depois de confirmar a saída.
   const [saida, setSaida] = useState<{ aberta: boolean; seguir: () => void }>({ aberta: false, seguir: () => undefined });
   const { alvo, enviando, travado, aberta, falha } = envio;
@@ -192,7 +236,7 @@ export function FormPrescricao({ ficha, atual }: FormPrescricaoProps) {
   return (
     <>
       <Tela
-        titulo={alterando ? 'Alterar prescrição' : 'Cadastrar prescrição'}
+        titulo={parada ? 'Voltar a usar' : alterando ? 'Mudar dose ou horário' : 'Cadastrar dose e horários'}
         apoio={ficha.nome}
         volta={{ rotulo: 'Ficha do remédio', aoTocar: () => sairPara(voltar) }}
         formulario
@@ -200,7 +244,7 @@ export function FormPrescricao({ ficha, atual }: FormPrescricaoProps) {
         acao={
           <Botao
             tipo="cheio"
-            rotulo={alterando ? 'Revisar alteração' : 'Revisar prescrição'}
+            rotulo={alterando ? 'Revisar mudança' : 'Revisar dose e horários'}
             ocupado={enviando}
             aoTocar={envio.revisar}
             testID="remedio-prescricao-acao"
@@ -208,6 +252,7 @@ export function FormPrescricao({ ficha, atual }: FormPrescricaoProps) {
         }
       >
         <View style={estilo.pilha} aria-busy={enviando}>
+          {parada ? <DoseDeAntes parada={parada} contexto={contexto} /> : null}
           <View style={estilo.grupo}>
             {alvo ? <Texto papel="base">{oQueVale(alvo, contexto)}</Texto> : null}
             <EscolhaDoTipo {...grupo} partida={partida} />
@@ -244,7 +289,7 @@ export function FormPrescricao({ ficha, atual }: FormPrescricaoProps) {
           </View>
         </View>
       </Tela>
-      <FolhaDaRevisao envio={envio} ficha={ficha} contexto={contexto} foco={foco} />
+      <FolhaDaRevisao envio={envio} voltando={parada !== undefined} ficha={ficha} contexto={contexto} foco={foco} />
       <SairSemSalvar
         aberta={saida.aberta}
         incerto={envio.semResposta}
@@ -439,7 +484,9 @@ function Horarios({ campos, erros, alterar, registrar }: GrupoProps) {
           {horarios.map((hora) => (
             <Horario key={hora} hora={hora} aoTirar={() => tirar(hora)} />
           ))}
-          <Botao rotulo="Adicionar horário" icone="mais" aoTocar={() => setAberta(true)} testID="remedio-prescricao-adicionar" />
+          <View style={estilo.cabe}>
+            <Botao rotulo="Adicionar horário" icone="mais" aoTocar={() => setAberta(true)} testID="remedio-prescricao-adicionar" />
+          </View>
         </View>
       </View>
       <ErroDeCampo id="erro-horarios" texto={erros.horarios} />
@@ -616,8 +663,8 @@ function HorarioRepetido({ outras, contexto, aoAbrir }: { outras: Prescricao[]; 
         <Aviso
           key={outra.id}
           tipo="marca"
-          titulo="Já existe prescrição neste horário"
-          acao={aoAbrir && { rotulo: 'Alterar prescrição', aoTocar: () => aoAbrir(outra) }}
+          titulo="Já existe dose neste horário"
+          acao={aoAbrir && { rotulo: 'Mudar dose ou horário', aoTocar: () => aoAbrir(outra) }}
         >
           {`${resumoDe(outra, contexto)}. Se você salvar esta também, as duas doses aparecem.`}
         </Aviso>
@@ -633,11 +680,11 @@ type QuandoComecaProps = GrupoProps & { atual: Prescricao; hoje: string; leitura
 function QuandoComeca({ atual, hoje, leitura, ...grupo }: QuandoComecaProps) {
   const { campos, alterar } = grupo;
   const opcoes: OpcaoRadio<Campos['quando']>[] = [
-    { valor: 'amanha', rotulo: 'Amanhã', apoio: valeHoje(atual, hoje) ? 'Hoje termina na prescrição atual.' : 'Hoje nada muda.' },
+    { valor: 'amanha', rotulo: 'Amanhã', apoio: valeHoje(atual, hoje) ? 'Hoje termina na dose atual.' : 'Hoje nada muda.' },
     {
       valor: 'agora',
       rotulo: 'Começar agora',
-      apoio: campos.tipo === 'se_necessario' ? 'A prescrição atual deixa de valer.' : 'Você marca quais doses ainda faltam hoje.',
+      apoio: campos.tipo === 'se_necessario' ? 'A dose atual deixa de valer.' : 'Você marca quais doses ainda faltam hoje.',
     },
   ];
   return (
@@ -708,14 +755,15 @@ function Situacao({ falha, comErro }: { falha: Falha | null; comErro: number }) 
 
 interface FolhaDaRevisaoProps {
   envio: ReturnType<typeof usarEnvio>;
+  voltando: boolean;
   ficha: DadosDaFicha;
   contexto: Contexto;
   foco: FocoDoFormulario;
 }
 
-function FolhaDaRevisao({ envio, ficha, contexto, foco }: FolhaDaRevisaoProps) {
+function FolhaDaRevisao({ envio, voltando, ficha, contexto, foco }: FolhaDaRevisaoProps) {
   const { alvo, aberta, revisao, desatualizada, outra, fechar } = envio;
-  const titulo = alvo ? 'Revisar alteração' : 'Revisar prescrição';
+  const titulo = voltando ? 'Voltar a usar' : alvo ? 'Revisar mudança' : 'Revisar dose e horários';
   return (
     <Folha aberta={aberta} titulo={outra ? 'Confira o que foi salvo' : titulo} aoFechar={fechar} aoAbrir={envio.assentar}>
       <VidaDaFolha aoAbrir={foco.folhaAbriu} aoSumir={foco.folhaSumiu} />
@@ -724,7 +772,7 @@ function FolhaDaRevisao({ envio, ficha, contexto, foco }: FolhaDaRevisaoProps) {
       ) : desatualizada ? (
         <Desatualizada atual={desatualizada.atual} incerto={desatualizada.incerto} contexto={contexto} aoContinuar={envio.adotarAtual} />
       ) : revisao ? (
-        <Conferencia envio={envio} revisao={revisao} ficha={ficha} contexto={contexto} />
+        <Conferencia envio={envio} voltando={voltando} revisao={revisao} ficha={ficha} contexto={contexto} />
       ) : null}
     </Folha>
   );
@@ -746,7 +794,7 @@ function VidaDaFolha({ aoAbrir, aoSumir }: { aoAbrir: () => void; aoSumir: () =>
 
 type ConferenciaProps = Omit<FolhaDaRevisaoProps, 'foco'> & { revisao: Revisao };
 
-function Conferencia({ envio, revisao, ficha, contexto }: ConferenciaProps) {
+function Conferencia({ envio, voltando, revisao, ficha, contexto }: ConferenciaProps) {
   const { alvo, falha, enviando } = envio;
   const { regra } = revisao;
   const repetidas = comHorarioIgual(ficha.prescricoes, { ...regra, dias: regra.dias_semana }, contexto.hoje, alvo?.serie_id);
@@ -763,13 +811,20 @@ function Conferencia({ envio, revisao, ficha, contexto }: ConferenciaProps) {
       {/* O mesmo botão muda de papel, para o foco do teclado não se perder. */}
       <Botao
         tipo="cheio"
-        rotulo={falha?.definitiva ? 'Fechar' : falha ? 'Tentar de novo' : 'Salvar prescrição'}
+        rotulo={rotuloDoEnvio(falha, voltando)}
         ocupado={enviando}
-        aoTocar={falha?.definitiva ? envio.fechar : envio.salvar}
+        aoTocar={falha?.verFicha ? envio.verFicha : falha?.definitiva ? envio.fechar : envio.salvar}
         testID="remedio-prescricao-salvar"
       />
     </View>
   );
+}
+
+function rotuloDoEnvio(falha: Falha | null, voltando: boolean): string {
+  if (!falha) return voltando ? 'Voltar a usar' : 'Salvar dose e horários';
+  if (falha.verFicha) return 'Ver a ficha';
+  if (falha.definitiva) return 'Fechar';
+  return falha.confirma ? 'Voltar a usar mesmo assim' : 'Tentar de novo';
 }
 
 interface GravadaProps {
@@ -801,7 +856,7 @@ function Gravada({ gravada, frase, contexto, aoAlterar, aoSair }: GravadaProps) 
           { rotulo: `Só em ${diaEscrito(gravada.inicio, contexto.hoje)}`, valor: primeiroDia(gravada, contexto.hoje) },
         ]}
       />
-      <Botao tipo="cheio" rotulo="Alterar esta prescrição" aoTocar={aoAlterar} />
+      <Botao tipo="cheio" rotulo="Mudar esta dose" aoTocar={aoAlterar} />
       <Botao rotulo="Ver a ficha" aoTocar={aoSair} />
     </View>
   );
@@ -837,10 +892,10 @@ function Desatualizada({ atual, incerto, contexto, aoContinuar }: DesatualizadaP
     <View testID="remedio-prescricao-desatualizada" style={estilo.grupo}>
       <View ref={topo} {...RECEBE_FOCO}>
         <Texto papel="base" forte>
-          {incerto ? 'Esta prescrição já foi alterada. Pode ter sido a sua tentativa anterior.' : 'Esta prescrição foi alterada enquanto você escrevia.'}
+          {incerto ? 'Esta dose já foi mudada. Pode ter sido a sua tentativa anterior.' : 'Esta dose foi mudada enquanto você escrevia.'}
         </Texto>
       </View>
-      <Texto papel="base">Sua alteração não foi salva. Confira a prescrição atual:</Texto>
+      <Texto papel="base">Sua mudança não foi salva. Confira a dose atual:</Texto>
       <Ficha
         pares={[
           ...paresDe(atual, contexto),
@@ -848,7 +903,7 @@ function Desatualizada({ atual, incerto, contexto, aoContinuar }: DesatualizadaP
           { rotulo: 'Registrada por', valor: atual.autor.nome },
         ]}
       />
-      <Texto papel="base">Só o que você mudou continua aqui. O resto passa a ser o desta prescrição. Revise de novo.</Texto>
+      <Texto papel="base">Só o que você mudou continua aqui. O resto passa a ser o desta dose. Revise de novo.</Texto>
       <Botao tipo="cheio" rotulo="Já conferi, revisar de novo" aoTocar={aoContinuar} testID="remedio-prescricao-conferi" />
     </View>
   );
@@ -1005,6 +1060,7 @@ function usarConclusao(seguir: () => void) {
 interface DadosDoEnvio {
   ficha: DadosDaFicha;
   atual?: Prescricao;
+  parada?: ParadaDaFicha;
   campos: Campos;
   contexto: Contexto;
   leitura: Leitura;
@@ -1023,7 +1079,7 @@ const ASSENTAR_MS = 600;
 const chaveDas = (dadas: Dada[]) => JSON.stringify(dadas);
 const éAgora = (corpo: Corpo) => 'comecar_agora' in corpo && corpo.comecar_agora;
 
-function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirDia, foco, setErros, setCampos, setPartida }: DadosDoEnvio) {
+function usarEnvio({ ficha, atual, parada, campos, partida, contexto, leitura, conferirDia, foco, setErros, setCampos, setPartida }: DadosDoEnvio) {
   const { id: paciente } = usarPaciente();
   const { pendentes } = usarFila();
   const roteador = useRouter();
@@ -1043,6 +1099,8 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
   const [enviando, setEnviando] = useState(false);
   // O que foi em cada tentativa sem resposta. O servidor pode ter gravado qualquer uma.
   const [incertos, setIncertos] = useState<string[]>([]);
+  // A pessoa viu que há outro remédio com o mesmo nome. Vale até revisar de novo.
+  const confirmaNome = useRef(false);
   // Trava síncrona: dois toques no mesmo instante não chegam a enviar duas vezes.
   const travado = useRef(false);
   const folhaAberta = useRef(false);
@@ -1061,8 +1119,8 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
     foco.irAoAviso();
     avisarDeFora(
       incertos.length > 0
-        ? 'Uma tentativa anterior pode ter salvado a prescrição. Confira a ficha do remédio.'
-        : `Não salvou a prescrição. ${nova.titulo}.`,
+        ? 'Uma tentativa anterior pode ter salvado a dose e os horários. Confira a ficha do remédio.'
+        : `Não salvou a dose e os horários. ${nova.titulo}.`,
     );
   }
 
@@ -1081,6 +1139,7 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
     const passou = Date.now() - assentou.current;
     // Relógio do aparelho que volta no tempo não pode travar o botão.
     if (passou >= 0 && passou < ASSENTAR_MS) return;
+    if (falha?.confirma) confirmaNome.current = true;
     void enviar();
   }
 
@@ -1096,6 +1155,7 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
     if (base && mesmaRegra(base, lido.regra) && !antecipa) return falhar(NADA_MUDOU);
     setErros({});
     setFalha(null);
+    confirmaNome.current = false;
     setRevisao({ regra: lido.regra, corpo, dia: hoje, dadas: chaveDas(leitura.dadas) });
     assentar();
     setAberta(true);
@@ -1143,8 +1203,15 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
     }
     const destino = alvo ? `${rota}/prescricoes/${encodeURIComponent(alvo.id)}/alterar` : `${rotaDoRemedio}/prescricoes`;
     try {
-      const gravada = await pedir<Prescricao>('POST', destino, { ...corpo, id });
-      receber(gravada, regra, corpo, dia);
+      const gravada = await pedir<Prescricao>('POST', destino, { ...corpo, id, ...daVolta() });
+      // A ficha guardada ainda ofereceria desfazer uma parada que já terminou.
+      if (parada && gravada.encerrada_em) await receberEncerrada();
+      else {
+        if (parada) {
+          consultas.setQueryData<DadosDaFicha>([paciente, 'remedios', ficha.id], (antes) => antes && { ...antes, parada: null, prescricoes: [gravada] });
+        }
+        receber(gravada, regra, corpo, dia);
+      }
     } catch (erro) {
       await recusar(erro, corpo);
       travado.current = false;
@@ -1152,6 +1219,11 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
     }
     // Sem resposta, o servidor pode ter gravado: a ficha confere.
     for (const nome of ['remedios', 'doses']) void consultas.invalidateQueries({ queryKey: [paciente, nome] });
+  }
+
+  function daVolta(): Pick<NovaPrescricao, 'parada' | 'confirma_nome'> {
+    if (!parada) return {};
+    return { parada: parada.id, ...(confirmaNome.current ? { confirma_nome: true } : {}) };
   }
 
   // Outra pessoa pode ter dado uma dose depois da última consulta.
@@ -1180,17 +1252,34 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
         return;
       }
       mostraRecado(frase, 'atraso');
-    } else if (outroPedido) mostraRecado('Prescrição salva. Confira no histórico qual motivo ficou.');
-    else mostraRecado(!alvo ? 'Prescrição cadastrada' : éAgora(corpo) ? 'Prescrição alterada. Vale a partir de agora' : 'Prescrição alterada. Vale a partir de amanhã');
+    } else if (outroPedido) mostraRecado('Dose e horários salvos. Confira no histórico qual motivo ficou.');
+    else if (parada) mostraRecado(`${ficha.nome} voltou a ser usado`);
+    else mostraRecado(!alvo ? 'Dose e horários cadastrados' : éAgora(corpo) ? 'Dose e horários mudados. Valem a partir de agora' : 'Dose e horários mudados. Valem a partir de amanhã');
+    setAberta(false);
+    concluir();
+  }
+
+  // O reenvio devolve a primeira gravação. Encerrada, outra pessoa parou o remédio de novo, e
+  // talvez já tenha voltado: só a ficha diz se ele está parado.
+  async function receberEncerrada() {
+    let recado = `A dose de ${ficha.nome} que você salvou já não vale. Confira a ficha.`;
+    try {
+      const nova = await pedir<DadosDaFicha>('GET', rotaDoRemedio);
+      consultas.setQueryData([paciente, 'remedios', ficha.id], nova);
+      recado = paradaDe(nova) ? `${ficha.nome} está parado. Confira a ficha.` : `${ficha.nome} já mudou depois da sua tentativa. Confira a ficha.`;
+    } catch {
+      // Sem a leitura, o recado diz só o que a gravação provou.
+    }
+    mostraRecado(recado, 'atraso');
     setAberta(false);
     concluir();
   }
 
   // O que ficou gravado não é o que a pessoa acabou de conferir.
   function recadoDeOutra(gravada: Prescricao, outroPedido: boolean, diaVirou: boolean): string {
-    if (outroPedido) return 'A primeira tentativa já tinha salvado a prescrição. O que você mudou depois não entrou.';
-    if (!diaVirou) return 'Prescrição salva, mas diferente do que você conferiu.';
-    return `Prescrição salva, mas o dia virou. Ela vale a partir de ${diaEscrito(gravada.inicio, diaAtual(contexto.fuso))}. Confira as doses de hoje.`;
+    if (outroPedido) return 'A primeira tentativa já tinha salvado a dose e os horários. O que você mudou depois não entrou.';
+    if (!diaVirou) return 'Dose e horários salvos, mas diferentes do que você conferiu.';
+    return `Dose e horários salvos, mas o dia virou. Valem a partir de ${diaEscrito(gravada.inicio, diaAtual(contexto.fuso))}. Confira as doses de hoje.`;
   }
 
   async function recusar(erro: unknown, corpo: Corpo) {
@@ -1203,7 +1292,7 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
     const recusados = visiveis(errosDaRecusa(erro), campos);
     if (Object.keys(recusados).length > 0) {
       mostrarErros(recusados);
-      avisarDeFora('Não salvou a prescrição. Confira o que você preencheu.');
+      avisarDeFora('Não salvou a dose e os horários. Confira o que você preencheu.');
     } else recusarNaFolha(falhaDoEnvio(erro, incertos.length > 0, alvo !== undefined));
   }
 
@@ -1251,6 +1340,10 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
       setAberta(false);
       if (outra) concluir();
     },
+    verFicha: () => {
+      setAberta(false);
+      concluir();
+    },
     alterarGravada: () => {
       if (!outra) return;
       setAberta(false);
@@ -1259,14 +1352,14 @@ function usarEnvio({ ficha, atual, campos, partida, contexto, leitura, conferirD
   };
 }
 
-const OUTRA_ALTEROU: Falha = { titulo: 'Esta prescrição já foi alterada', frase: 'A sua alteração não foi salva. Toque em Revisar alteração para ver a atual.' };
+const OUTRA_ALTEROU: Falha = { titulo: 'Esta dose já foi mudada', frase: 'A sua mudança não foi salva. Toque em Revisar mudança para ver a atual.' };
 const OUTRA_ALTEROU_SEM_LER: Falha = {
-  titulo: 'Esta prescrição já foi alterada',
-  frase: 'A sua alteração não foi salva, e não deu para ler a prescrição atual. Tente de novo.',
+  titulo: 'Esta dose já foi mudada',
+  frase: 'A sua mudança não foi salva, e não deu para ler a dose atual. Tente de novo.',
 };
 const SEM_ATUAL: Falha = {
-  titulo: 'Esta prescrição não vale mais',
-  frase: 'A sua alteração não foi salva. Confira a ficha do remédio.',
+  titulo: 'Esta dose não vale mais',
+  frase: 'A sua mudança não foi salva. Confira a ficha do remédio.',
   definitiva: true,
 };
 
@@ -1278,16 +1371,29 @@ function visiveis(erros: Erros, { tipo, quando }: Campos): Erros {
   );
 }
 
+const JA_VOLTOU: Falha = { titulo: 'Este remédio já está em uso', frase: 'Pode ter sido a sua tentativa anterior. Confira a ficha.', definitiva: true, verFicha: true };
+const DA_PARADA: Partial<Record<string, Falha>> = {
+  nome_repetido: {
+    titulo: 'Já existe outro remédio com este nome em uso',
+    frase: 'Confira se não é o mesmo remédio. Com os dois em uso, as doses dos dois aparecem.',
+    confirma: true,
+  },
+  remedio_em_uso: { titulo: 'Outra pessoa já voltou a usar este remédio', frase: 'A sua dose não foi salva. Confira a ficha.', definitiva: true, verFicha: true },
+  remedio_parado: { titulo: 'Este remédio parou de ser usado', frase: 'A dose e os horários não foram salvos. Confira a ficha.', definitiva: true, verFicha: true },
+};
+
 function falhaDoEnvio(erro: unknown, jaIncerto: boolean, alterando: boolean): Falha {
   if (deixaDuvida(erro)) {
-    return { titulo: 'Não deu para saber se salvou', frase: 'Confira a internet e tente de novo. A prescrição não entra duas vezes.' };
+    return { titulo: 'Não deu para saber se salvou', frase: 'Confira a internet e tente de novo. A mesma dose não entra duas vezes.' };
   }
   const { status, codigo } = erro as FalhaDaApi;
-  if (status === 403) return { titulo: 'Você não pode alterar esta prescrição', frase: 'O seu acesso a esta pessoa mudou. Nada foi salvo agora.', definitiva: true };
+  if (status === 403) return { titulo: 'Você não pode mudar esta dose', frase: 'O seu acesso a esta pessoa mudou. Nada foi salvo agora.', definitiva: true };
   if (status === 404) {
-    const oQue = alterando ? 'Prescrição não encontrada' : 'Remédio não encontrado';
+    const oQue = alterando ? 'Dose e horários não encontrados' : 'Remédio não encontrado';
     return { titulo: oQue, frase: 'Pode ter sido apagado. Volte para Remédios e confira.', definitiva: true };
   }
+  const daParada = DA_PARADA[codigo];
+  if (daParada) return codigo === 'remedio_em_uso' && jaIncerto ? JA_VOLTOU : daParada;
   if (codigo === 'id_em_uso') return { titulo: 'Não salvou', frase: 'O que você escreveu continua aqui. Tente de novo.' };
   // A recusa de agora não desfaz a dúvida de uma tentativa anterior.
   if (jaIncerto) return { titulo: 'Não deu para saber se salvou', frase: 'Uma tentativa anterior pode ter entrado. Confira a ficha do remédio.' };
@@ -1305,6 +1411,8 @@ const estilo = StyleSheet.create({
   junto: { gap: tokens.espaco[2] },
   lado: { flexDirection: 'row', alignItems: 'flex-start', gap: tokens.espaco[2] },
   metade: { flex: 1, minWidth: 0 },
+  // Com letra grande, o rótulo quebra em vez de sair da tela.
+  cabe: { maxWidth: '100%' },
   fichas: { flexDirection: 'row', flexWrap: 'wrap', gap: tokens.espaco[2] },
   ficha: {
     flexDirection: 'row',

@@ -82,6 +82,11 @@ func (a *ambiente) familiaCompleta() testebanco.FamiliaFicticia {
 		VALUES ($1, $3, $4, $1, 'fixa', 0.5, 1.25, '{08:00}', '2026-03-02', '2026-03-09', $2, $5),
 		       ($2, $3, $4, $1, 'fixa', 1, NULL, '{08:00}', '2026-03-10', NULL, NULL, $5)`,
 		antiga, nova, f.Paciente, remedio, f.Responsavel)
+	// A parada fica aberta e prende a prescrição nova.
+	parada := uuid.New()
+	a.executar(`INSERT INTO paradas (id, paciente_id, remedio_id, autor_id, motivo, parado_em)
+		VALUES ($1, $2, $3, $4, 'motivo fictício', '2026-03-11T13:00:00Z')`, parada, f.Paciente, remedio, cuidadora)
+	a.executar(`UPDATE prescricoes SET encerrada_em = '2026-03-11T13:00:00Z', parada_id = $2 WHERE id = $1`, nova, parada)
 	a.executar(`INSERT INTO registros (id, paciente_id, tipo, autor_id, ocorrido_em, dia, remedio_id, prescricao_id,
 			prevista_para, resultado, quantidade, conflito_com)
 		VALUES ($1, $3, 'dose', $6, '2026-03-02T11:00:00Z', '2026-03-02', $4, $5, '2026-03-02T11:00:00Z', 'dada', 0.5, NULL),
@@ -369,6 +374,46 @@ func TestTabelaNova(t *testing.T) {
 	a.executar(`CREATE TABLE tabela_ficticia (paciente_id uuid NOT NULL REFERENCES pacientes (id))`)
 	if esquecidas, _ = a.diferencas(); !slices.Equal(esquecidas, []string{"tabela_ficticia"}) {
 		t.Errorf("esquecidas = %v, esperado tabela_ficticia", esquecidas)
+	}
+}
+
+// RF-54: a parada sai no arquivo, e a prescrição diz qual parada a encerrou.
+func TestExportaParadas(t *testing.T) {
+	a := novoAmbiente(t)
+	arquivo, _ := a.exportar()
+	paradas := arquivo.Tabelas["paradas"]
+	if len(paradas) != 1 {
+		t.Fatalf("paradas exportadas = %v, esperada uma", paradas)
+	}
+	p := paradas[0]
+	if p["motivo"] != "motivo fictício" || p["autor_id"] != a.familia.Cuidadoras[0].String() || p["desfeita"] != false {
+		t.Errorf("parada = %v", p)
+	}
+	if v, existe := p["voltou_em"]; !existe || v != nil {
+		t.Errorf("voltou_em = %v (existe: %v), esperado nulo", v, existe)
+	}
+	presas := 0
+	for _, linha := range arquivo.Tabelas["prescricoes"] {
+		if linha["parada_id"] == p["id"] {
+			presas++
+		}
+	}
+	if presas != 1 {
+		t.Errorf("prescrições presas à parada = %d, esperada uma", presas)
+	}
+}
+
+// RF-54: a parada aberta, com prescrição presa a ela, não trava a exclusão. A do
+// outro paciente fica.
+func TestExcluiParadas(t *testing.T) {
+	a := novoAmbiente(t)
+	a.cheios(a.familia.Paciente)
+	a.conferir(a.apagar(a.familia.Responsavel, senhaFicticia, nomeFicticio), http.StatusNoContent, "")
+	if n := a.retratos(a.familia.Paciente)["paradas"].Total; n != 0 {
+		t.Errorf("sobraram %d paradas do paciente", n)
+	}
+	if n := a.retratos(a.outra.Paciente)["paradas"].Total; n != 1 {
+		t.Errorf("paradas do outro paciente = %d, esperada uma", n)
 	}
 }
 

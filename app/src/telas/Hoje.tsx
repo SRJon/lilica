@@ -3,12 +3,13 @@ import { Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from
 import { useRouter } from 'expo-router';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { pedir, SemRede, usarPaciente } from '../api/cliente';
-import { usarDoses, usarFichaDoPaciente, usarPlantao } from '../api/consultas';
+import { usarDoses, usarFichaDoPaciente, usarPlantao, usarRemedios } from '../api/consultas';
 import { usarFila, type EnvioNaFila } from '../api/fila';
 import { usarSessao } from '../api/sessao';
 import type { components } from '../api/tipos';
 import { Aviso } from '../componentes/Aviso';
 import { Botao } from '../componentes/Botao';
+import { ConviteDosAvisos } from '../componentes/ConviteDosAvisos';
 import { Estado } from '../componentes/Estado';
 import { Ficha } from '../componentes/Ficha';
 import { usarFoco } from '../componentes/foco';
@@ -35,7 +36,8 @@ import { Alergias } from './Alergias';
 import { usarAgora } from './agora';
 import { corpoDaDose, envioDaDose } from './envioDaDose';
 import { Conflito, conflitoAberto } from './Conflito';
-import { FolhaDeDose, fraseDaUltimaDose, type DoseParaRegistrar } from './FolhaDeDose';
+import { FolhaDeDose, fraseDaParada, fraseDaUltimaDose, type DoseParaRegistrar } from './FolhaDeDose';
+import { conferirPorParada, dentroDoPrazo, paradosDe, quandoParou, type RemedioParado } from './parada';
 
 type DosesDoDia = components['schemas']['DosesDoDia'];
 type DoseSeNecessario = components['schemas']['DoseSeNecessario'];
@@ -44,7 +46,7 @@ type PlantaoAssumido = components['schemas']['PlantaoAssumido'];
 type TurnoAnterior = components['schemas']['TurnoAnterior'];
 
 const DIAS = ['Domingo', 'Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado'];
-const CONSULTAS = ['doses', 'plantao'] as const;
+const CONSULTAS = ['doses', 'plantao', 'remedios'] as const;
 // Quanto tempo a dose sem registro da véspera continua aqui. Depois, ela fica na linha do tempo do dia.
 const PRAZO_DA_VESPERA_MS = 12 * 60 * 60_000;
 // Abaixo disto, a lista ao lado aperta o porta-comprimidos.
@@ -64,6 +66,11 @@ export function Hoje() {
   const marcar = (dose: Dose) => comEnvio(dose, pendentes, paciente.id);
   const daVespera = (ontem.data?.doses ?? []).filter((dose) => aindaFaltaRegistro(dose, agora)).map(marcar);
   const plantao = usarPlantao(paciente.id);
+  // Fora da `consulta`: sem esta leitura, a tela não espera nem mostra erro por causa dos parados.
+  const remedios = usarRemedios(paciente.id);
+  const paradosRecentes = paradosDe(remedios.data)
+    .filter(({ parada }) => dentroDoPrazo(parada, agora))
+    .sort((a, b) => Date.parse(b.parada.parado_em) - Date.parse(a.parada.parado_em));
   const { width } = useWindowDimensions();
   const rolagem = useRef<RolagemDaTela>(null);
   const grupos = useRef<Partial<Record<Periodo, View | null>>>({});
@@ -139,6 +146,16 @@ export function Hoje() {
                 comAviso={faltando.length > 0}
                 aoRegistrar={registrar}
               />
+              {paradosRecentes.map((remedio) => (
+                <LinhaDoParado
+                  key={remedio.id}
+                  remedio={remedio}
+                  fuso={fuso}
+                  hoje={hoje}
+                  aoTocar={() => roteador.push(`/remedios/${encodeURIComponent(remedio.id)}`)}
+                />
+              ))}
+              <ConviteDosAvisos agora={agora} />
               {dados.doses.length > 0 ? <PortaComprimidos doses={deHoje} aoEscolher={irPara} /> : null}
             </View>
             {daVespera.length + dados.doses.length + dados.se_necessario.length > 0 ? (
@@ -379,7 +396,7 @@ function SemRegistro({ doses, naFila, vespera, fuso, hoje, aoRegistrar }: SemReg
       : outras.length === 1
         ? ` Outra dose também está ${uma}.`
         : ` Outras ${outras.length} doses também estão ${varias}.`;
-  const conferir = primeira?.situacao === 'conferir_antes' ? ` ${fraseDeConferir(eOntem(primeira, fuso, hoje))}.` : '';
+  const conferir = primeira?.situacao === 'conferir_antes' ? ` ${explicacaoDeConferir(primeira, eOntem(primeira, fuso, hoje))}` : '';
   return (
     <View testID="hoje-atrasadas">
       {primeira ? (
@@ -527,7 +544,7 @@ function DoseADar({ dose }: { dose: Dose }) {
               Conferir antes de dar
             </Texto>
             <Texto papel="menor" cor="sobre-marca">
-              Chegou o registro de uma dose da prescrição anterior.
+              {conferirPorParada(dose) ? fraseDaParada(false) : 'Chegou um registro de antes da mudança de dose ou horário.'}
             </Texto>
           </View>
         </View>
@@ -538,6 +555,35 @@ function DoseADar({ dose }: { dose: Dose }) {
         </Texto>
       ) : null}
     </>
+  );
+}
+
+// Informação, não alarme: sem a cor da marca nem vermelho. Quem parou fica na frente, e o prazo tira a linha.
+function LinhaDoParado({ remedio, fuso, hoje, aoTocar }: { remedio: RemedioParado; fuso: string; hoje: string; aoTocar: () => void }) {
+  const { cores } = usarTema();
+  const foco = usarFoco();
+  const quando = quandoParou(remedio.parada, { fuso, hoje });
+  const quem = `${quando.charAt(0).toUpperCase()}${quando.slice(1)}, por ${remedio.parada.autor.nome}`;
+  return (
+    <Pressable
+      testID="hoje-parado"
+      role="button"
+      aria-label={`${remedio.nome} parou de ser usado. ${quem}`}
+      onPress={aoTocar}
+      onFocus={foco.onFocus}
+      onBlur={foco.onBlur}
+      style={[estilo.parado, { borderBottomColor: cores.linha }, foco.contorno]}
+    >
+      <View style={estilo.flexivel}>
+        <Texto papel="base" forte>
+          {`${remedio.nome} parou de ser usado`}
+        </Texto>
+        <Texto papel="menor" cor="texto-2">
+          {quem}
+        </Texto>
+      </View>
+      <Icone nome="proximo" cor="texto-2" />
+    </Pressable>
   );
 }
 
@@ -677,6 +723,10 @@ const FEITO: Partial<Record<Dose['situacao'], string>> = {
 // A dose de ontem só espera o registro: a tela não diz que ela deve ser dada.
 function fraseDeConferir(deOntem: boolean): string {
   return `Conferir antes de ${deOntem ? 'registrar' : 'dar'}`;
+}
+
+function explicacaoDeConferir(dose: Dose, deOntem: boolean): string {
+  return conferirPorParada(dose) ? fraseDaParada(deOntem) : `${fraseDeConferir(deOntem)}.`;
 }
 
 function situacaoDaDose(dose: DoseNaTela, fuso: string, deOntem: boolean): string {
@@ -838,6 +888,14 @@ const estilo = StyleSheet.create({
   seNecessario: {
     gap: tokens.espaco[3],
     paddingVertical: tokens.espaco[3],
+    borderBottomWidth: 1,
+  },
+  parado: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: tokens.espaco[2],
+    minHeight: tokens.medida.alvoToque,
+    paddingVertical: tokens.espaco[2],
     borderBottomWidth: 1,
   },
   conferir: {

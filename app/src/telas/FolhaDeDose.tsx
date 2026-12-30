@@ -20,6 +20,7 @@ import { quantidadeDaDose, relatoValido, RESULTADO } from '../formato/registro';
 import { diaEHora, diaEHoraPorExtenso, horaCurta, instanteDe, somarDias } from '../formato/tempo';
 import { tokens } from '../tema/tokens';
 import { corpoDaDose, envioDaDose, rotaDasDoses } from './envioDaDose';
+import { conferirPorParada } from './parada';
 
 type DoseDoDia = components['schemas']['DoseDoDia'];
 type DoseSeNecessario = components['schemas']['DoseSeNecessario'];
@@ -378,9 +379,23 @@ function perguntaDaFila(
   };
 }
 
-function tituloDeConferir(dose: DoseParaRegistrar, fuso: string): string {
+function ehDeOntem(dose: DoseParaRegistrar, fuso: string): boolean {
   const hoje = diaEHora(new Date().toISOString(), fuso).dia;
-  return `Conferir antes de ${diaPrevisto(dose, fuso, hoje) < hoje ? 'registrar' : 'dar'}`;
+  return diaPrevisto(dose, fuso, hoje) < hoje;
+}
+
+function tituloDeConferir(dose: DoseParaRegistrar, fuso: string): string {
+  return `Conferir antes de ${ehDeOntem(dose, fuso) ? 'registrar' : 'dar'}`;
+}
+
+// Parada e mudança pedem a mesma conferência. A causa muda a frase, que diz o que a pessoa precisa saber.
+export function fraseDaParada(deOntem: boolean): string {
+  return `O remédio estava parado neste horário. Confira antes de ${deOntem ? 'registrar' : 'dar'}.`;
+}
+
+function fraseDeConferir(dose: DoseParaRegistrar, fuso: string): string {
+  if (conferirPorParada(dose)) return fraseDaParada(ehDeOntem(dose, fuso));
+  return 'Chegou um registro de antes da mudança de dose ou horário. Confira se o remédio já foi dado.';
 }
 
 function perguntaDaDose(dose: DoseParaRegistrar, vistos: string[], conferida: boolean, fuso: string): Pergunta | null {
@@ -391,7 +406,7 @@ function perguntaDaDose(dose: DoseParaRegistrar, vistos: string[], conferida: bo
     if (conferida) return null;
     return {
       titulo: tituloDeConferir(dose, fuso),
-      frase: 'Chegou o registro de uma dose da prescrição anterior. Confira se o remédio já foi dado.',
+      frase: fraseDeConferir(dose, fuso),
       continuar: 'Já conferi, continuar',
     };
   }
@@ -684,18 +699,33 @@ function lerHora(
 }
 
 // Folha aberta antes da meia-noite: a hora que ninguém mudou é do dia em que ela abriu. A hora escrita
-// é a mais recente que já passou. Na dose de um dia anterior, ela pode ser daquele dia, e na da
-// meia-noite, da véspera.
+// é a mais recente que já passou. Na dose da meia-noite, ela pode ser da véspera.
 function instanteDaHora(dose: DoseParaRegistrar, hora: string, abertura: Abertura, fuso: string): string | undefined {
   const limite = Date.now() + TOLERANCIA_MS;
   const hoje = diaEHora(new Date().toISOString(), fuso).dia;
-  const previsto = diaPrevisto(dose, fuso, hoje);
-  const passou = (hora === abertura.hora ? [abertura.dia] : [hoje, abertura.dia, ...(previsto < hoje ? [previsto] : [])])
+  if ('prevista_para' in dose && diaPrevisto(dose, fuso, hoje) < hoje) return maisPertoDoPrevisto(dose.prevista_para, hora, fuso, limite);
+  const passou = (hora === abertura.hora ? [abertura.dia] : [hoje, abertura.dia])
     .map((dia) => instanteDe(dia, hora, fuso))
     .find((candidato) => Date.parse(candidato) <= limite);
   if (passou || !('prevista_para' in dose)) return passou;
   const naVespera = instanteDe(somarDias(hoje, -1), hora, fuso);
   return Date.parse(dose.prevista_para) - Date.parse(naVespera) <= ANTES_DA_VIRADA_MS ? naVespera : undefined;
+}
+
+// Dose de dia anterior: a mesma hora já passou mais de uma vez. Vale a mais perto do horário previsto, porque a
+// mais recente poria a dose das 8h de ontem às 8h de hoje. A folha mostra o dia antes de salvar.
+function maisPertoDoPrevisto(prevista_para: string, hora: string, fuso: string, limite: number): string | undefined {
+  const alvo = Date.parse(prevista_para);
+  const { dia } = diaEHora(prevista_para, fuso);
+  const distancia = (instante: string) => Math.abs(Date.parse(instante) - alvo);
+  const naVespera = instanteDe(somarDias(dia, -1), hora, fuso);
+  return [
+    ...(alvo - Date.parse(naVespera) <= ANTES_DA_VIRADA_MS ? [naVespera] : []),
+    instanteDe(dia, hora, fuso),
+    instanteDe(somarDias(dia, 1), hora, fuso),
+  ]
+    .filter((instante) => Date.parse(instante) <= limite)
+    .sort((a, b) => distancia(a) - distancia(b))[0];
 }
 
 // A só se necessário não tem horário, e vale para hoje.
@@ -781,7 +811,7 @@ function falhaDaDose(erro: unknown, dose: DoseParaRegistrar, fuso: string): Falh
   if (codigo === 'conferir_antes') {
     return {
       titulo: tituloDeConferir(dose, fuso),
-      frase: 'Chegou o registro de uma dose da prescrição anterior. Confira se o remédio já foi dado.',
+      frase: fraseDeConferir(dose, fuso),
       confirma: { rotulo: 'Já conferi, registrar', codigo },
     };
   }

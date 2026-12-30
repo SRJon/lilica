@@ -205,7 +205,7 @@ function comeco({ quando }: Campos, { alterando, hoje }: Momento): string {
 export function fimAntesDoComeco(campos: Campos, momento: Momento): string | undefined {
   const primeiro = comeco(campos, momento);
   if (campos.ate !== 'data' || campos.fim === '' || campos.fim >= primeiro) return undefined;
-  return `Esta prescrição começa em ${diaEscrito(primeiro, momento.hoje)}. Escolha esse dia ou um depois dele.`;
+  return `Esta dose começa em ${diaEscrito(primeiro, momento.hoje)}. Escolha esse dia ou um depois dele.`;
 }
 
 function erroDoFim(campos: Campos, momento: Momento): string | undefined {

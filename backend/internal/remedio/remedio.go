@@ -18,6 +18,7 @@ import (
 
 	"github.com/SRJon/lilica/backend/internal/acesso"
 	"github.com/SRJon/lilica/backend/internal/agenda"
+	"github.com/SRJon/lilica/backend/internal/dose"
 	"github.com/SRJon/lilica/backend/internal/estoque"
 	"github.com/SRJon/lilica/backend/internal/historico"
 	"github.com/SRJon/lilica/backend/internal/reposicao"
@@ -33,6 +34,8 @@ const (
 	// diasMaximo são dez anos. A previsão percorre o prazo dia a dia com o remédio
 	// travado, e um prazo de bilhões de dias prenderia a API.
 	diasMaximo = 3650
+	// motivoDoNome entra quando só o nome mudou e a pessoa não escreveu motivo (RF-34).
+	motivoDoNome = "correção do nome"
 )
 
 var (
@@ -133,11 +136,19 @@ func cadastrar(ctx context.Context, tx pgx.Tx, m acesso.Membro, c cadastro) (r r
 }
 
 // alterar troca todos os campos, grava o histórico e reavalia a reposição. O
-// erro desfaz a transação de quem chama, inclusive o do motivo vazio.
+// erro desfaz a transação de quem chama, inclusive o do motivo vazio. A
+// correção só do nome dispensa o motivo (RF-34).
 func alterar(ctx context.Context, tx pgx.Tx, m acesso.Membro, id uuid.UUID, c cadastro, motivo string, agora time.Time) (repository.Remedio, error) {
 	antigo, err := estoque.Travar(ctx, tx, m.Paciente, id)
 	if err != nil {
 		return antigo, err
+	}
+	if strings.TrimSpace(motivo) == "" && soONome(cadastroDe(antigo), c) {
+		// A repetição de um envio que gravou e ficou sem resposta não entra em dobro.
+		if c.Nome == antigo.Nome {
+			return antigo, nil
+		}
+		motivo = motivoDoNome
 	}
 	q := repository.New(tx)
 	if c.Unidade != antigo.Unidade {
@@ -167,7 +178,22 @@ func alterar(ctx context.Context, tx pgx.Tx, m acesso.Membro, id uuid.UUID, c ca
 	return novo, reposicao.Avaliar(ctx, tx, m.Paciente, id, agora)
 }
 
-// listar põe o menor prazo primeiro e o remédio sem dias restantes no fim. O
+// soONome diz se nada além do nome mudou. A comparação de `Rendimento` é pelo
+// valor: `30` e `30.0` são o mesmo.
+func soONome(antigo, novo cadastro) bool {
+	return antigo.Unidade == novo.Unidade && antigo.Via == novo.Via && antigo.Rendimento.Equal(novo.Rendimento) &&
+		iguais(antigo.ValidadeAbertoDias, novo.ValidadeAbertoDias) && antigo.ExigeReceita == novo.ExigeReceita &&
+		antigo.PrazoAvisoDias == novo.PrazoAvisoDias && iguais(antigo.SaldoMinimoDoses, novo.SaldoMinimoDoses)
+}
+
+func iguais(a, b *int32) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// listar traz só os em uso. Põe o menor prazo primeiro e o remédio sem dias restantes no fim. O
 // empate segue o nome.
 func listar(ctx context.Context, tx pgx.Tx, m acesso.Membro, agora time.Time) ([]item, error) {
 	remedios, err := repository.New(tx).RemedioListar(ctx, m.Paciente)
@@ -245,6 +271,12 @@ func montarFicha(ctx context.Context, tx pgx.Tx, m acesso.Membro, r repository.R
 	}
 	f := ficha{item: i}
 	if f.DosesAConferir, f.SaldoSeAMais, err = aConferir(ctx, tx, m, r.ID, i.Saldo); err != nil {
+		return ficha{}, err
+	}
+	if f.Parada, err = lerParada(ctx, tx, m, r.ID); err != nil {
+		return ficha{}, err
+	}
+	if f.SemRegistro, err = dose.SemRegistro(ctx, tx, m, r.ID, agora); err != nil {
 		return ficha{}, err
 	}
 	q := repository.New(tx)

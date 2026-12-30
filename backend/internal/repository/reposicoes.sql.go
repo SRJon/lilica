@@ -239,7 +239,7 @@ func (q *Queries) ReposicaoPedirReceita(ctx context.Context, arg ReposicaoPedirR
 }
 
 const reposicaoPrescricoes = `-- name: ReposicaoPrescricoes :many
-SELECT id, paciente_id, remedio_id, serie_id, tipo, quantidade, horarios, horarios_primeiro_dia, dias_semana, inicio, fim, encerrada_em, substituida_por, intervalo_minimo_min, maximo_dia, orientacao, referencia_dia, autor_id, criada_em, fim_previsto FROM prescricoes
+SELECT id, paciente_id, remedio_id, serie_id, tipo, quantidade, horarios, horarios_primeiro_dia, dias_semana, inicio, fim, encerrada_em, substituida_por, intervalo_minimo_min, maximo_dia, orientacao, referencia_dia, autor_id, criada_em, fim_previsto, parada_id FROM prescricoes
 WHERE paciente_id = $1 AND remedio_id = $2
   AND (fim IS NULL OR fim >= $3::date)
 ORDER BY inicio, id
@@ -282,6 +282,7 @@ func (q *Queries) ReposicaoPrescricoes(ctx context.Context, arg ReposicaoPrescri
 			&i.AutorID,
 			&i.CriadaEm,
 			&i.FimPrevisto,
+			&i.ParadaID,
 		); err != nil {
 			return nil, err
 		}

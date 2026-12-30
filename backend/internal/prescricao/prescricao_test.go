@@ -66,9 +66,14 @@ func cenarioEm(t *testing.T, pool *pgxpool.Pool) cenario {
 
 func (c cenario) outroRemedio(t *testing.T) uuid.UUID {
 	t.Helper()
+	return c.remedioChamado(t, "Remédio fictício")
+}
+
+func (c cenario) remedioChamado(t *testing.T, nome string) uuid.UUID {
+	t.Helper()
 	id := uuid.New()
 	_, err := c.pool.Exec(t.Context(), `INSERT INTO remedios (id, paciente_id, nome, unidade, via, rendimento, exige_receita, prazo_aviso_dias)
-		VALUES ($1, $2, 'Remédio fictício', 'comprimido', 'oral', 30, false, 10)`, id, c.Paciente)
+		VALUES ($1, $2, $3, 'comprimido', 'oral', 30, false, 10)`, id, c.Paciente, nome)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +93,7 @@ func (c cenario) criar(t *testing.T, quando time.Time, r regra) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
 	err := banco.EmTransacao(t.Context(), c.pool, func(tx pgx.Tx) error {
-		_, _, err := criar(t.Context(), tx, c.responsavel(), c.remedio, id, r, func() time.Time { return quando })
+		_, _, err := criar(t.Context(), tx, c.responsavel(), c.remedio, entradaNova{ID: id, regra: r}, func() time.Time { return quando })
 		return err
 	})
 	if err != nil {

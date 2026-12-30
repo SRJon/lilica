@@ -200,7 +200,7 @@ describe('entrada', () => {
 
   it('embalagem de outro tamanho leva ao cadastro', async () => {
     await abrir('entrada');
-    await botao('Alterar cadastro');
+    await botao('Corrigir nome ou dados');
     expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/rem%2F1/cadastro');
   });
 });
@@ -322,8 +322,8 @@ describe('abertura', () => {
 
   it('sem validade no cadastro, diz que não há prazo', async () => {
     await abrir('abertura', { ...gotas, validade_aberto_dias: null });
-    expect(texto(/^O cadastro não diz quanto dura depois de aberto/)).toBeTruthy();
-    await botao('Alterar cadastro');
+    expect(texto(/^Os dados do remédio não dizem quanto dura depois de aberto/)).toBeTruthy();
+    await botao('Corrigir nome ou dados');
     expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/rem%2F1/cadastro');
   });
 
@@ -491,7 +491,7 @@ describe('saldo e saída', () => {
   it.each(['entrada', 'contagem', 'abertura'])('%s mostra o nome e o saldo do app', async (modo) => {
     await abrir(modo, { ...gotas, saldo: '-5' });
     expect(texto('Dipirona gotas')).toBeTruthy();
-    expect(saldo().getByText('Saldo negativo de 5 gotas. Conte o estoque.')).toBeTruthy();
+    expect(saldo().getByText('Saldo negativo de 5 gotas. Conte o que tem.')).toBeTruthy();
   });
 
   it('ao voltar o foco, o saldo atualiza sem apagar o que foi escrito', async () => {
@@ -544,9 +544,9 @@ describe('rota', () => {
     await abrir(modo);
     expect(tela().queryByTestId('remedio-estoque-acao')).toBeNull();
     expect(saldo().getByText('Saldo de 12 comprimidos')).toBeTruthy();
-    expect(tela().getByRole('button', { name: 'Dar entrada' })).toBeTruthy();
+    expect(tela().getByRole('button', { name: 'Chegou remédio' })).toBeTruthy();
     expect(tela().getByRole('button', { name: 'Abrir frasco' })).toBeTruthy();
-    await botao('Contar estoque');
+    await botao('Contar o que tem');
     expect(mockRoteador.replace).toHaveBeenCalledWith('/remedios/rem%2F1/estoque?modo=contagem');
   });
 

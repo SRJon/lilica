@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useQueryClient } from '@tanstack/react-query';
 import { FalhaDaApi, pedir, usarPaciente } from '../api/cliente';
 import { deixaDuvida } from '../api/duvida';
-import { usarCatalogo } from '../api/consultas';
+import { usarCatalogo, usarRemedios } from '../api/consultas';
 import type { components } from '../api/tipos';
 import { novoId } from '../api/uuid';
 import { Aviso } from '../componentes/Aviso';
@@ -15,16 +15,19 @@ import { usarFoco } from '../componentes/foco';
 import { Folha } from '../componentes/Folha';
 import { motivoDeNaoLer } from '../componentes/Numero';
 import { usarRecado } from '../componentes/Recado';
+import { Recolhivel } from '../componentes/Recolhivel';
 import { RegiaoViva } from '../componentes/RegiaoViva';
-import { Seletor, type OpcaoSeletor } from '../componentes/Seletor';
+import { Seletor, normalizar, type OpcaoSeletor } from '../componentes/Seletor';
 import { Tela, type RolagemDaTela } from '../componentes/Tela';
 import { Texto } from '../componentes/Texto';
+import { diaEHora } from '../formato/tempo';
 import { compararQuantidade, comUnidade, lerQuantidade, mostrarQuantidade } from '../formato/quantidade';
 import { RendimentoForaDoContrato, rendimentoDeGotas } from '../formato/rendimento';
 import { usarTema } from '../tema/tema';
 import { tokens } from '../tema/tokens';
 import { Alergias } from './Alergias';
 import { AvisoDeCampos } from './AvisoDeCampos';
+import { paradosDe, quandoParou, type RemedioParado } from './parada';
 
 type Remedio = components['schemas']['Remedio'];
 type FichaDoRemedio = components['schemas']['FichaDoRemedio'];
@@ -64,6 +67,8 @@ type Alvo = (campo: ComErro) => (elemento: Focavel | null) => void;
 
 // Na ordem da tela, para o foco ir ao primeiro.
 const ORDEM: ComErro[] = ['nome', 'unidade', 'via', 'volume', 'gotasPorMl', 'rendimento', 'validade', 'prazo', 'saldoMinimo', 'motivo'];
+// No cadastro novo, ficam em `Mais opções`.
+const RECOLHIDOS: ComErro[] = ['validade', 'prazo', 'saldoMinimo'];
 const TAMANHO_DO_NOME = 200;
 const TAMANHO_DO_MOTIVO = 500;
 const MAXIMO_DE_DIAS = 3650;
@@ -95,10 +100,10 @@ const VIAS: OpcaoSeletor<Via>[] = [
 // O app nunca calcula dose, e o total em gotas não pode parecer uma.
 const USO_DO_RENDIMENTO = 'Serve só para a conta do estoque. A dose é a da receita.';
 const RECUSA_DO_CAMPO = 'O servidor não aceitou este valor. Confira e salve de novo.';
-const UNIDADE_TRAVADA = 'Este remédio já tem prescrição ou movimento de estoque nesta unidade. Para usar outra, cadastre outro remédio.';
+const UNIDADE_TRAVADA = 'Este remédio já tem dose cadastrada ou movimento de estoque nesta unidade. Para usar outra, cadastre outro remédio.';
 
 export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
-  const { id: paciente } = usarPaciente();
+  const { id: paciente, fuso } = usarPaciente();
   const roteador = useRouter();
   const consultas = useQueryClient();
   const mostraRecado = usarRecado();
@@ -108,7 +113,12 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
   const [falha, setFalha] = useState<Falha | null>(null);
   const [tentativas, setTentativas] = useState(0);
   const [enviando, setEnviando] = useState(false);
+  const [maisOpcoes, setMaisOpcoes] = useState(false);
   const [confirmaSaida, setConfirmaSaida] = useState(false);
+  // Aonde a saída com "Voltar a usar" leva, quando a pessoa já preencheu algo além do nome.
+  const [irPara, setIrPara] = useState<string | null>(null);
+  // Nome que a pessoa mandou cadastrar mesmo parado. O aviso não volta para ele.
+  const [ignorado, setIgnorado] = useState<string | null>(null);
   // Alguma tentativa ficou sem resposta, e o servidor pode ter gravado.
   const [semResposta, setSemResposta] = useState(false);
   // Um id por preenchimento: tentar de novo não cadastra duas vezes.
@@ -122,10 +132,27 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
   const alvo: Alvo = (campo) => (elemento) => {
     alvos.current[campo] = elemento;
   };
+  const pedeMotivo = remedio !== undefined && mudouAlemDoNome(campos, partida);
+  const primeiroErro = useRef<ComErro | undefined>(undefined);
   const { concluir, emFoco } = usarConclusao(aoSalvar);
 
   const preencheu = (Object.keys(partida) as (keyof Campos)[]).some((campo) => campos[campo] !== partida[campo]);
   const voltar = () => roteador.dismissTo(remedio ? `/remedios/${encodeURIComponent(remedio.id)}` : '/remedios');
+  const parados = paradosDe(usarRemedios(paciente).data);
+  // Só no cadastro: na alteração, o nome já é o do remédio.
+  const parado = remedio ? undefined : paradoDoNome(parados, campos.nome);
+  const avisoDoParado = parado && ignorado !== chaveDoNome(campos.nome) ? parado : undefined;
+  // O botão tocado some, então o foco volta ao nome.
+  const cadastrarOutro = () => {
+    setIgnorado(chaveDoNome(campos.nome));
+    alvos.current.nome?.focus();
+  };
+  const voltarAFicha = (id: string) => {
+    const rota = `/remedios/${encodeURIComponent(id)}`;
+    if (!mudouAlemDoNome(campos, partida)) return roteador.replace(rota);
+    setIrPara(rota);
+    setConfirmaSaida(true);
+  };
 
   function sair() {
     if (travado.current) {
@@ -161,7 +188,14 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
   function mostrarErros(novos: Erros) {
     setErros(novos);
     setTentativas((antes) => antes + 1);
-    const primeiro = ORDEM.find((campo) => novos[campo]);
+    primeiroErro.current = ORDEM.find((campo) => novos[campo]);
+    if (RECOLHIDOS.some((campo) => novos[campo])) setMaisOpcoes(true);
+  }
+
+  // Depois do desenho: o campo com erro pode estar num grupo que acabou de abrir.
+  useEffect(() => {
+    const primeiro = primeiroErro.current;
+    primeiroErro.current = undefined;
     // Com outra tela por cima, o foco é dela.
     if (!primeiro || !emFoco.current) return;
     // No aparelho, o foco num botão não rola a tela até ele.
@@ -170,13 +204,16 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
     alvos.current[primeiro]?.focus();
     // Na web, o foco rola só até o campo caber, e a mensagem embaixo dele ficaria atrás da ação fixa.
     if (Platform.OS === 'web') alvos.current[primeiro]?.scrollIntoView?.({ block: 'center' });
-  }
+  }, [tentativas, emFoco]);
 
   async function salvar() {
     if (travado.current) return;
+    // Com o aviso aberto, o cadastro espera a pessoa escolher entre voltar e cadastrar outro.
+    if (avisoDoParado) return void alvos.current.nome?.focus();
     setFalha(null);
-    const lido = ler(campos, remedio);
+    const lido = ler(campos, remedio, pedeMotivo);
     if ('erros' in lido) return mostrarErros(lido.erros);
+    if (remedio && !pedeMotivo && lido.dados.nome === remedio.nome) return setFalha(NADA_MUDOU);
     travado.current = true;
     // No Android, o toque em salvar não tira o foco do campo.
     if (Platform.OS !== 'web') Keyboard.dismiss();
@@ -185,7 +222,7 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
     const rota = `/api/pacientes/${encodeURIComponent(paciente)}/remedios`;
     try {
       const ficha = remedio
-        ? await pedir<FichaDoRemedio>('PUT', `${rota}/${encodeURIComponent(remedio.id)}`, { ...lido.dados, motivo: campos.motivo.trim() })
+        ? await pedir<FichaDoRemedio>('PUT', `${rota}/${encodeURIComponent(remedio.id)}`, { ...lido.dados, ...(pedeMotivo ? { motivo: campos.motivo.trim() } : {}) })
         : await pedir<FichaDoRemedio>('POST', rota, { ...lido.dados, id: idNovo });
       receber(ficha, lido.dados);
     } catch (erro) {
@@ -209,8 +246,11 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
     // A recusa de agora não desfaz a dúvida de uma tentativa anterior.
     const incerto = semResposta || deixaDuvida(erro);
     setSemResposta(incerto);
-    const recusados = errosDaRecusa(erro, campos.unidade);
-    if (Object.keys(recusados).length === 0) setFalha(incerto ? falhaIncerta(!remedio) : FALHA_COMUM);
+    // O motivo só falta a quem corrigiu o nome quando outra pessoa mudou outro dado no meio.
+    const outraMudou = !pedeMotivo && erro instanceof FalhaDaApi && erro.codigo === 'entrada_invalida' && erro.detalhe === 'motivo';
+    const recusados = outraMudou ? {} : errosDaRecusa(erro, campos.unidade);
+    if (outraMudou) setFalha(outraPessoaMudou(nome));
+    else if (Object.keys(recusados).length === 0) setFalha(incerto ? falhaIncerta(!remedio) : FALHA_COMUM);
     mostrarErros(recusados);
     // Quem já saiu não vê o erro da tela.
     if (emFoco.current) return;
@@ -220,7 +260,7 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
   return (
     <>
       <Tela
-        titulo={remedio ? 'Alterar remédio' : 'Cadastrar remédio'}
+        titulo={remedio ? 'Corrigir nome ou dados' : 'Cadastrar remédio'}
         volta={{ rotulo: remedio ? 'Ficha do remédio' : 'Remédios', aoTocar: sair }}
         formulario
         rolagem={rolagem}
@@ -228,7 +268,13 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
       >
         <Alergias paciente={paciente} />
         <View style={estilo.pilha} aria-busy={enviando}>
-          <CampoNome campos={campos} erro={erros.nome} alterar={alterar} alvo={alvo} />
+          <CampoNome
+            campos={campos}
+            erro={erros.nome}
+            alterar={alterar}
+            alvo={alvo}
+            aviso={avisoDoParado && { parado: avisoDoParado, fuso, voltar: () => voltarAFicha(avisoDoParado.id), outro: cadastrarOutro }}
+          />
           <View ref={(trecho) => void (trechos.current.unidade = trecho)} testID="remedio-form-unidade">
             <Seletor
               ref={alvo('unidade')}
@@ -240,18 +286,32 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
             />
           </View>
           <View ref={(trecho) => void (trechos.current.via = trecho)}>
-            <Seletor ref={alvo('via')} rotulo="Via" opcoes={VIAS} valor={campos.via} aoAlterar={(via) => alterar({ via })} erro={erros.via} />
+            <Seletor ref={alvo('via')} rotulo="Como é dado" opcoes={VIAS} valor={campos.via} aoAlterar={(via) => alterar({ via })} erro={erros.via} />
           </View>
           <Rendimento campos={campos} erros={erros} alterar={alterar} alvo={alvo} guardado={totalGuardado(campos, remedio)} />
-          <Prazos campos={campos} erros={erros} alterar={alterar} alvo={alvo} />
           {remedio ? (
+            <Prazos campos={campos} erros={erros} alterar={alterar} alvo={alvo} />
+          ) : (
+            <Recolhivel
+              titulo="Mais opções"
+              apoio="Receita, validade depois de aberto e aviso de compra"
+              aberto={maisOpcoes}
+              aoAlternar={() => setMaisOpcoes(!maisOpcoes)}
+              testID="remedio-form-mais"
+            >
+              <View style={estilo.pilha}>
+                <Prazos campos={campos} erros={erros} alterar={alterar} alvo={alvo} />
+              </View>
+            </Recolhivel>
+          )}
+          {pedeMotivo ? (
             <Campo
               ref={alvo('motivo')}
               rotulo="Motivo"
               valor={campos.motivo}
               aoAlterar={(motivo) => alterar({ motivo })}
               linhas={2}
-              apoio="Por que você está alterando. Fica no histórico do remédio."
+              apoio="Por que você está mudando estes dados. Fica no histórico do remédio."
               erro={erros.motivo}
             />
           ) : null}
@@ -262,7 +322,15 @@ export function FormRemedio({ remedio, aoSalvar }: FormRemedioProps) {
           </View>
         </View>
       </Tela>
-      <SairSemSalvar aberta={confirmaSaida} incerto={semResposta} aoFicar={() => setConfirmaSaida(false)} aoSair={voltar} />
+      <SairSemSalvar
+        aberta={confirmaSaida}
+        incerto={semResposta}
+        aoFicar={() => {
+          setConfirmaSaida(false);
+          setIrPara(null);
+        }}
+        aoSair={() => (irPara ? roteador.replace(irPara) : voltar())}
+      />
     </>
   );
 }
@@ -274,7 +342,14 @@ interface GrupoProps {
   alvo: Alvo;
 }
 
-function CampoNome({ campos, erro, alterar, alvo }: Omit<GrupoProps, 'erros'> & { erro?: string }) {
+interface AvisoDoParado {
+  parado: RemedioParado;
+  fuso: string;
+  voltar: () => void;
+  outro: () => void;
+}
+
+function CampoNome({ campos, erro, alterar, alvo, aviso }: Omit<GrupoProps, 'erros'> & { erro?: string; aviso?: AvisoDoParado }) {
   const campo = useRef<TextInput>(null);
   // O nome que já veio pronto, da ficha ou do catálogo, não abre a lista.
   const [pronto, setPronto] = useState(campos.nome);
@@ -296,6 +371,7 @@ function CampoNome({ campos, erro, alterar, alvo }: Omit<GrupoProps, 'erros'> & 
         apoio="Como está na caixa, com a dosagem."
         erro={erro}
       />
+      {aviso ? <AvisoDeParado {...aviso} /> : null}
       {campos.nome === pronto ? null : (
         <Catalogo
           texto={campos.nome.trim()}
@@ -309,6 +385,22 @@ function CampoNome({ campos, erro, alterar, alvo }: Omit<GrupoProps, 'erros'> & 
         />
       )}
     </View>
+  );
+}
+
+// O aviso fica no fim do bloco do nome, e a lista do catálogo vem depois dele.
+function AvisoDeParado({ parado, fuso, voltar, outro }: AvisoDoParado) {
+  const hoje = diaEHora(new Date().toISOString(), fuso).dia;
+  return (
+    <RegiaoViva>
+      <View testID="remedio-form-parado" style={estilo.junto}>
+        <Aviso tipo="marca" titulo="Este remédio está parado.">
+          {`Parou de ser usado ${quandoParou(parado.parada, { fuso, hoje })}, por ${parado.parada.autor.nome}.`}
+        </Aviso>
+        <Botao tipo="contorno" rotulo="Voltar a usar" aoTocar={voltar} testID="remedio-form-voltar" />
+        <Botao tipo="contorno" rotulo="Cadastrar outro" aoTocar={outro} testID="remedio-form-outro" />
+      </View>
+    </RegiaoViva>
   );
 }
 
@@ -497,6 +589,19 @@ export function SairSemSalvar({ aberta, incerto, aoFicar, aoSair }: { aberta: bo
   );
 }
 
+// Igual quer dizer sem diferença de caixa, acento, espaço nas pontas ou espaço repetido.
+function chaveDoNome(nome: string): string {
+  return normalizar(nome).trim().split(/\s+/).join(' ');
+}
+
+// Com dois parados de mesmo nome, vale o que parou por último.
+function paradoDoNome(parados: RemedioParado[], nome: string): RemedioParado | undefined {
+  const chave = chaveDoNome(nome);
+  return parados
+    .filter((remedio) => chaveDoNome(remedio.nome) === chave)
+    .sort((antes, depois) => Date.parse(depois.parada.parado_em) - Date.parse(antes.parada.parado_em))[0];
+}
+
 function prazoPadrao(exigeReceita: boolean): string {
   return exigeReceita ? '20' : '10';
 }
@@ -521,6 +626,11 @@ function camposDe(remedio?: Remedio): Campos {
     saldoMinimo: textoDe(remedio?.saldo_minimo_doses),
     motivo: '',
   };
+}
+
+// Só o nome dispensa o motivo.
+function mudouAlemDoNome(campos: Campos, partida: Campos): boolean {
+  return (Object.keys(partida) as (keyof Campos)[]).some((campo) => campo !== 'nome' && campo !== 'motivo' && campos[campo] !== partida[campo]);
 }
 
 function textoDe(numero: number | null | undefined): string {
@@ -589,19 +699,19 @@ function erroDeInteiro(texto: string, minimo: number, maximo: number): string | 
 }
 
 // Com erro, não há dados: nada sai antes de tudo estar certo.
-function ler(campos: Campos, remedio?: Remedio): { erros: Erros } | { dados: DadosDoRemedio } {
+function ler(campos: Campos, remedio: Remedio | undefined, pedeMotivo: boolean): { erros: Erros } | { dados: DadosDoRemedio } {
   const { unidade, via } = campos;
   const prazo = prazoMostrado(campos);
   const achados: Erros = {
     nome: erroDeTexto(campos.nome, TAMANHO_DO_NOME, 'Escreva o nome do remédio.', `Encurte o nome para até ${TAMANHO_DO_NOME} caracteres.`),
     unidade: unidade ? undefined : 'Escolha a unidade.',
-    via: via ? undefined : 'Escolha a via.',
+    via: via ? undefined : 'Escolha como o remédio é dado.',
     ...errosDoRendimento(campos, remedio),
     validade: campos.validade.trim() ? erroDeInteiro(campos.validade, 1, MAXIMO_DE_DIAS) : undefined,
     prazo: erroDeInteiro(prazo, 1, MAXIMO_DE_DIAS),
     saldoMinimo: campos.saldoMinimo.trim() ? erroDeInteiro(campos.saldoMinimo, 0, MAXIMO_DE_DOSES) : undefined,
-    motivo: remedio
-      ? erroDeTexto(campos.motivo, TAMANHO_DO_MOTIVO, 'Escreva o motivo da alteração.', `Encurte o motivo para até ${TAMANHO_DO_MOTIVO} caracteres.`)
+    motivo: pedeMotivo
+      ? erroDeTexto(campos.motivo, TAMANHO_DO_MOTIVO, 'Escreva o motivo da mudança.', `Encurte o motivo para até ${TAMANHO_DO_MOTIVO} caracteres.`)
       : undefined,
   };
   const erros: Erros = Object.fromEntries(Object.entries(achados).filter(([, texto]) => texto));
@@ -636,6 +746,16 @@ function mesmosDados(ficha: FichaDoRemedio, dados: DadosDoRemedio): boolean {
 }
 
 const FALHA_COMUM: Falha = { titulo: 'Não salvou', frase: 'O que você preencheu continua aqui. Confira e tente de novo.' };
+
+const NADA_MUDOU: Falha = { titulo: 'Nada mudou', frase: 'Os dados estão iguais aos da ficha. Corrija um campo antes de salvar.' };
+
+// Salvar daqui desfaria a mudança da outra pessoa. O nome escrito vai no aviso, para copiar.
+function outraPessoaMudou(nome: string): Falha {
+  return {
+    titulo: 'Outra pessoa mudou este remédio',
+    frase: `Volte à ficha e confira os dados. Se o nome ainda não for “${nome}”, toque em Editar e corrija de novo.`,
+  };
+}
 
 function falhaIncerta(novo: boolean): Falha {
   return {

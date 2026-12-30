@@ -13,7 +13,7 @@ import (
 )
 
 const dosePrescricoesDoDia = `-- name: DosePrescricoesDoDia :many
-SELECT p.id, p.paciente_id, p.remedio_id, p.serie_id, p.tipo, p.quantidade, p.horarios, p.horarios_primeiro_dia, p.dias_semana, p.inicio, p.fim, p.encerrada_em, p.substituida_por, p.intervalo_minimo_min, p.maximo_dia, p.orientacao, p.referencia_dia, p.autor_id, p.criada_em, p.fim_previsto, m.nome AS remedio_nome, m.unidade, m.via
+SELECT p.id, p.paciente_id, p.remedio_id, p.serie_id, p.tipo, p.quantidade, p.horarios, p.horarios_primeiro_dia, p.dias_semana, p.inicio, p.fim, p.encerrada_em, p.substituida_por, p.intervalo_minimo_min, p.maximo_dia, p.orientacao, p.referencia_dia, p.autor_id, p.criada_em, p.fim_previsto, p.parada_id, m.nome AS remedio_nome, m.unidade, m.via
 FROM prescricoes p
 JOIN remedios m ON m.paciente_id = p.paciente_id AND m.id = p.remedio_id
 WHERE p.paciente_id = $1
@@ -66,6 +66,7 @@ func (q *Queries) DosePrescricoesDoDia(ctx context.Context, arg DosePrescricoesD
 			&i.Prescricao.AutorID,
 			&i.Prescricao.CriadaEm,
 			&i.Prescricao.FimPrevisto,
+			&i.Prescricao.ParadaID,
 			&i.RemedioNome,
 			&i.Unidade,
 			&i.Via,
@@ -83,7 +84,8 @@ func (q *Queries) DosePrescricoesDoDia(ctx context.Context, arg DosePrescricoesD
 const doseRelatosDoDia = `-- name: DoseRelatosDoDia :many
 
 SELECT r.id, r.paciente_id, r.tipo, r.autor_id, r.ocorrido_em, r.gravado_em, r.dia, r.texto, r.motivo, r.dados, r.importante, r.remedio_id, r.prescricao_id, r.prevista_para, r.resultado, r.quantidade, r.local_aplicacao, r.fora_do_limite, r.conflito_com, r.conflito_resolucao, r.conflito_resolvido_por, r.conflito_resolvido_em, r.anulado_em, r.anulado_por, r.anulado_motivo, a.nome AS autor_nome, c.nome AS resolvido_por_nome, n.nome AS anulado_por_nome,
-  p.encerrada_em AS prescricao_encerrada_em, p.fim AS prescricao_fim
+  p.encerrada_em AS prescricao_encerrada_em, p.fim AS prescricao_fim,
+  p.criada_em AS prescricao_criada_em
 FROM registros r
 JOIN prescricoes p ON p.paciente_id = r.paciente_id AND p.remedio_id = r.remedio_id AND p.id = r.prescricao_id
 JOIN usuarios a ON a.id = r.autor_id
@@ -109,6 +111,7 @@ type DoseRelatosDoDiaRow struct {
 	AnuladoPorNome        *string    `json:"anulado_por_nome"`
 	PrescricaoEncerradaEm *time.Time `json:"prescricao_encerrada_em"`
 	PrescricaoFim         *time.Time `json:"prescricao_fim"`
+	PrescricaoCriadaEm    time.Time  `json:"prescricao_criada_em"`
 }
 
 // Aqui o parâmetro é `sqlc.arg`: com `sqlc.embed`, o sqlc 1.31.1 erra a forma com arroba.
@@ -159,6 +162,7 @@ func (q *Queries) DoseRelatosDoDia(ctx context.Context, arg DoseRelatosDoDiaPara
 			&i.AnuladoPorNome,
 			&i.PrescricaoEncerradaEm,
 			&i.PrescricaoFim,
+			&i.PrescricaoCriadaEm,
 		); err != nil {
 			return nil, err
 		}
@@ -171,12 +175,15 @@ func (q *Queries) DoseRelatosDoDia(ctx context.Context, arg DoseRelatosDoDiaPara
 }
 
 const doseSeNecessarioVigentes = `-- name: DoseSeNecessarioVigentes :many
-SELECT p.id, p.paciente_id, p.remedio_id, p.serie_id, p.tipo, p.quantidade, p.horarios, p.horarios_primeiro_dia, p.dias_semana, p.inicio, p.fim, p.encerrada_em, p.substituida_por, p.intervalo_minimo_min, p.maximo_dia, p.orientacao, p.referencia_dia, p.autor_id, p.criada_em, p.fim_previsto, m.nome AS remedio_nome, m.unidade, m.via
+SELECT p.id, p.paciente_id, p.remedio_id, p.serie_id, p.tipo, p.quantidade, p.horarios, p.horarios_primeiro_dia, p.dias_semana, p.inicio, p.fim, p.encerrada_em, p.substituida_por, p.intervalo_minimo_min, p.maximo_dia, p.orientacao, p.referencia_dia, p.autor_id, p.criada_em, p.fim_previsto, p.parada_id, m.nome AS remedio_nome, m.unidade, m.via
 FROM prescricoes p
 JOIN remedios m ON m.paciente_id = p.paciente_id AND m.id = p.remedio_id
 WHERE p.paciente_id = $1 AND p.tipo = 'se_necessario'
   AND p.inicio <= $2::date AND (p.fim IS NULL OR p.fim >= $2::date)
   AND (p.encerrada_em IS NULL OR p.encerrada_em >= $3::timestamptz)
+  AND NOT EXISTS (
+    SELECT 1 FROM paradas d
+    WHERE d.paciente_id = p.paciente_id AND d.remedio_id = p.remedio_id AND d.voltou_em IS NULL)
 ORDER BY m.nome, p.id
 `
 
@@ -194,7 +201,8 @@ type DoseSeNecessarioVigentesRow struct {
 }
 
 // A encerrada não vale no dia do encerramento, como na troca com `comecar_agora`. `ate`
-// é o fim do dia no fuso do paciente.
+// é o fim do dia no fuso do paciente. O remédio parado sai de qualquer dia: a encerrada
+// hoje ainda valeria na lista de ontem.
 func (q *Queries) DoseSeNecessarioVigentes(ctx context.Context, arg DoseSeNecessarioVigentesParams) ([]DoseSeNecessarioVigentesRow, error) {
 	rows, err := q.db.Query(ctx, doseSeNecessarioVigentes, arg.PacienteID, arg.Dia, arg.Ate)
 	if err != nil {
@@ -225,6 +233,7 @@ func (q *Queries) DoseSeNecessarioVigentes(ctx context.Context, arg DoseSeNecess
 			&i.Prescricao.AutorID,
 			&i.Prescricao.CriadaEm,
 			&i.Prescricao.FimPrevisto,
+			&i.Prescricao.ParadaID,
 			&i.RemedioNome,
 			&i.Unidade,
 			&i.Via,

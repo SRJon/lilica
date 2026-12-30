@@ -11,11 +11,12 @@ import { diaEHora, diaEHoraPorExtenso, horaCurta } from '../formato/tempo';
 import { usarLetraGrande } from '../tema/escala';
 import { usarTema } from '../tema/tema';
 import { tokens } from '../tema/tokens';
-import { conflitoAberto } from './Conflito';
+import { conflitoAberto, ehRepetido } from './Conflito';
 
 export type Registro = components['schemas']['Registro'];
 
 const LARGURA_DA_HORA = 56;
+const LARGURA_DA_AUTORIA = 120;
 // O foco por código: na web pede tabIndex, e no Android, elemento acessível.
 const RECEBE_FOCO = Platform.OS === 'web' ? ({ tabIndex: -1 } as const) : null;
 const ICONE: Record<Registro['tipo'], NomeIcone> = {
@@ -32,7 +33,7 @@ const ICONE: Record<Registro['tipo'], NomeIcone> = {
 const DESFECHO = {
   mesma_dose: 'Segundo relato da mesma dose',
   dose_a_mais: 'Dose a mais',
-  dose_anulada: 'A outra dose foi anulada, e este relato vale',
+  dose_anulada: 'A outra dose foi marcada como errada, e este relato vale',
 };
 
 export interface ItemDaLinhaProps {
@@ -87,17 +88,19 @@ export function ItemDaLinha({ registro, fuso, autores = [], aoAnular, aoVerConfl
         ) : null}
         {anulacao ? (
           <Texto papel="base">
-            {`Anulado por ${anulacao.autor.nome} ${quando(anulacao.anulado_em, registro.ocorrido_em, fuso)}: ${anulacao.motivo}`}
+            {`${comoFoiRiscado(registro)} ${anulacao.autor.nome} ${quando(anulacao.anulado_em, registro.ocorrido_em, fuso)}: ${anulacao.motivo}`}
           </Texto>
         ) : null}
-        <View style={[estilo.pe, empilha ? estilo.quebra : null]}>
+        <View style={estilo.pe}>
           <View style={[estilo.autoria, empilha ? estilo.linhaInteira : null]}>
             <Texto papel="menor" cor="texto-2">
               {`${registro.autor.nome}, gravado ${quando(registro.gravado_em, registro.ocorrido_em, fuso)}`}
             </Texto>
           </View>
           {aoAnular ? (
-            <Botao tipo="texto" rotulo="Anular" nomeAcessivel={`Anular ${fatoDoRegistro(registro)}, às ${hora}`} aoTocar={aoAnular} />
+            <View style={estilo.acao}>
+              <Botao tipo="texto" rotulo="Marcar como errado" nomeAcessivel={`Marcar como errado: ${fatoDoRegistro(registro)}, às ${hora}`} aoTocar={aoAnular} />
+            </View>
           ) : null}
         </View>
       </View>
@@ -125,6 +128,12 @@ export function fatoDoRegistro(registro: Registro): string {
   return dose?.quantidade ? `${rotulo}: ${valor}, ${comUnidade(dose.quantidade, dose.unidade)}` : `${rotulo}: ${valor}`;
 }
 
+// A recusa que perde para a dose dada não é relato repetido: ela só não vale mais.
+function comoFoiRiscado(registro: Registro): string {
+  if (!ehRepetido(registro)) return 'Marcado como errado por';
+  return registro.dose?.resultado === 'recusada' ? 'Deixou de valer por resposta de' : 'Marcado como repetido por';
+}
+
 // Só o dia diferente do fato aparece: às 8h06, ou em 23 de dezembro, às 0h10.
 function quando(instante: string, fato: string, fuso: string): string {
   const { dia, hora } = diaEHora(instante, fuso);
@@ -137,7 +146,7 @@ function marcasDe({ importante, divergente, fora_do_limite, conflito, anulacao }
   return [
     importante ? 'Importante' : '',
     divergente ? ['Relatos diferentes', autores.join(' e ')].filter(Boolean).join(': ') : '',
-    fora_do_limite ? 'Fora do limite da prescrição' : '',
+    fora_do_limite ? 'Fora do limite da receita' : '',
     conflito ? (conflito.resolucao ? DESFECHO[conflito.resolucao] : 'Dose com dois registros') : '',
   ].filter(Boolean);
 }
@@ -168,13 +177,22 @@ const estilo = StyleSheet.create({
   pe: {
     alignSelf: 'stretch',
     flexDirection: 'row',
+    // O botão desce quando não cabe ao lado da autoria, como em 320 px.
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: tokens.espaco[2],
     minHeight: tokens.medida.alvoToque,
     paddingBottom: tokens.espaco[1],
   },
+  // Desconta o recuo interno do botão: o rótulo alinha com o texto de cima, e cabe em 320 px.
+  acao: {
+    flexShrink: 1,
+    marginLeft: -tokens.espaco[4],
+  },
   autoria: {
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: LARGURA_DA_AUTORIA,
     minWidth: 0,
   },
 });

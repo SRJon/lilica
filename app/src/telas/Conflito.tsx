@@ -45,6 +45,12 @@ export function conflitoAberto({ conflito, anulacao }: Registro): boolean {
   return conflito !== null && conflito.resolucao === null && anulacao === null;
 }
 
+// A resposta "foi a mesma dose" risca o segundo relato, e ele não está errado. Marcar à mão deixa a mesma
+// resolução: só o motivo, que o servidor escreve em `dose/resolver.go`, separa os dois.
+export function ehRepetido({ conflito, anulacao }: Registro): boolean {
+  return conflito?.resolucao === 'mesma_dose' && anulacao?.motivo.toLowerCase() === 'mesma dose';
+}
+
 export function Conflito({ dose, registros = dose.registros, aberta, aoFechar }: ConflitoProps) {
   return (
     <Folha aberta={aberta} titulo={dose.remedio_nome} aoFechar={aoFechar}>
@@ -290,7 +296,7 @@ function Formulario({
       const rota = `/api/pacientes/${encodeURIComponent(paciente)}/doses/${encodeURIComponent(segundo.id)}/resolver`;
       await pedir<Registro>('POST', rota, { resposta });
       mostraRecado(
-        resposta === 'mesma_dose' ? `Registro de ${donoDoSegundo(primeiro, segundo, fuso)} anulado` : 'Dose a mais registrada como ocorrência',
+        resposta === 'mesma_dose' ? recadoDaMesmaDose(segundo, donoDoSegundo(primeiro, segundo, fuso)) : 'Dose a mais registrada como ocorrência',
       );
       if (montado.current) aoResponder();
       invalidar(['doses', 'registros', 'resumo', 'remedios']);
@@ -403,13 +409,19 @@ function fatoDaDose(dose: DoseRegistrada): string {
   return `${resultado.charAt(0).toUpperCase()}${resultado.slice(1)}`;
 }
 
+const ehRecusa = ({ dose }: Registro): boolean => dose?.resultado === 'recusada';
+
+function recadoDaMesmaDose(segundo: Registro, dono: string): string {
+  return ehRecusa(segundo) ? `Recusa de ${dono} deixou de valer` : `Relato de ${dono} marcado como repetido`;
+}
+
 // As duas respostas dizem a consequência, e nenhuma vem escolhida.
 function opcoesDe(primeiro: Registro | undefined, segundo: Registro, fuso: string): OpcaoRadio<Resposta>[] {
-  const recusa = segundo.dose?.resultado === 'recusada';
+  const recusa = ehRecusa(segundo);
   const mesma: OpcaoRadio<Resposta> = {
     valor: 'mesma_dose',
     rotulo: 'Foi a mesma dose',
-    apoio: `${recusa ? 'A recusa' : 'O registro'} de ${donoDoSegundo(primeiro, segundo, fuso)} fica ${recusa ? 'anulada' : 'anulado'}. O estoque continua igual.`,
+    apoio: `${recusa ? 'A recusa' : 'O relato'} de ${donoDoSegundo(primeiro, segundo, fuso)} ${recusa ? 'deixa de valer' : 'fica marcado como repetido'}. O estoque continua igual.`,
   };
   if (segundo.dose?.resultado !== 'dada') return [mesma];
   return [
@@ -442,20 +454,20 @@ function desfecho(segundo: Registro | undefined, primeiro: Registro | undefined,
   switch (resolucao) {
     case 'mesma_dose':
       // Quem anula o próprio registro também encerra o conflito assim, e pode ter sido só um engano.
-      if (segundo.anulacao && resolvido_por?.id === segundo.autor.id) break;
-      return { titulo: 'Foi a mesma dose', frase: `${quem}O registro de ${dono} ficou anulado e continua na linha do tempo.` };
+      if (segundo.anulacao && !ehRepetido(segundo) && resolvido_por?.id === segundo.autor.id) break;
+      return { titulo: 'Foi a mesma dose', frase: `${quem}${ehRecusa(segundo) ? `A recusa de ${dono} deixou de valer` : `O relato de ${dono} ficou marcado como repetido`} e continua na linha do tempo.` };
     case 'dose_a_mais':
       return { titulo: 'Foi dose a mais', frase: `${quem}O estoque baixou de novo, e o app criou uma ocorrência importante.` };
     case 'dose_anulada':
-      return { titulo: 'A dose dada foi anulada', frase: `${fraseDaAnulacao(primeiro, fuso)}O conflito terminou, e vale o registro de ${dono}.` };
+      return { titulo: 'A dose dada foi marcada como errada', frase: `${fraseDaAnulacao(primeiro, fuso)}O conflito terminou, e vale o registro de ${dono}.` };
   }
-  return { titulo: 'O registro foi anulado', frase: `${fraseDaAnulacao(segundo, fuso)}O conflito terminou.` };
+  return { titulo: 'O registro foi marcado como errado', frase: `${fraseDaAnulacao(segundo, fuso)}O conflito terminou.` };
 }
 
 function fraseDaAnulacao(relato: Registro | undefined, fuso: string): string {
   if (!relato?.anulacao) return '';
   const { autor, anulado_em } = relato.anulacao;
-  return `${autor.nome} anulou o registro de ${relato.autor.nome} ${quando(anulado_em, relato, fuso)}. `;
+  return `${autor.nome} marcou como errado o registro de ${relato.autor.nome} ${quando(anulado_em, relato, fuso)}. `;
 }
 
 // Em outro dia, a hora sozinha enganaria.

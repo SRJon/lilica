@@ -30,7 +30,24 @@ func Rotas(pool *pgxpool.Pool) []web.Rota {
 // entradaNova é o esquema `NovaPrescricao` do contrato.
 type entradaNova struct {
 	ID uuid.UUID `json:"id"`
+	// Parada é a parada aberta que a prescrição encerra. Nula é o cadastro comum.
+	Parada *uuid.UUID `json:"parada"`
+	// ConfirmaNome só é aceito com Parada, seja verdadeiro ou falso.
+	ConfirmaNome *bool `json:"confirma_nome"`
 	regra
+}
+
+func (e entradaNova) validar() error {
+	if e.ID == uuid.Nil {
+		return campoInvalido("id")
+	}
+	if e.Parada != nil && *e.Parada == uuid.Nil {
+		return campoInvalido("parada")
+	}
+	if e.Parada == nil && e.ConfirmaNome != nil {
+		return campoInvalido("confirma_nome")
+	}
+	return e.regra.validar()
 }
 
 func postNova(pool *pgxpool.Pool) web.Handler {
@@ -43,14 +60,11 @@ func postNova(pool *pgxpool.Pool) web.Handler {
 		if err := web.LerJSON(r, &e); err != nil {
 			return err
 		}
-		if e.ID == uuid.Nil {
-			return campoInvalido("id")
-		}
-		if err := e.regra.validar(); err != nil {
+		if err := e.validar(); err != nil {
 			return err
 		}
 		return responder(w, r, pool, func(ctx context.Context, tx pgx.Tx, m acesso.Membro) (repository.PrescricaoLerRow, bool, error) {
-			return criar(ctx, tx, m, remedio, e.ID, e.regra, time.Now)
+			return criar(ctx, tx, m, remedio, e, time.Now)
 		})
 	}
 }

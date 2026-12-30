@@ -23,6 +23,7 @@ import { diaEHora } from '../formato/tempo';
 import { tokens } from '../tema/tokens';
 import { usarAgora } from './agora';
 import { AvisoDeCampos } from './AvisoDeCampos';
+import { usarConclusao } from './conclusao';
 import {
   camposDe,
   comSinal,
@@ -252,8 +253,8 @@ function Entrada({ campos, erros, alterar, foco, ficha, aoCadastro }: GrupoProps
         </RegiaoViva>
       </View>
       <View style={estilo.junto}>
-        <Texto papel="base">{`Pelo cadastro, cada embalagem tem ${comUnidade(ficha.rendimento, ficha.unidade)}. Se a que chegou tem outro tamanho, altere antes de salvar.`}</Texto>
-        <Botao rotulo="Alterar cadastro" aoTocar={aoCadastro} />
+        <Texto papel="base">{`Nos dados do remédio, cada embalagem tem ${comUnidade(ficha.rendimento, ficha.unidade)}. Se a que chegou tem outro tamanho, altere antes de salvar.`}</Texto>
+        <Botao rotulo="Corrigir nome ou dados" aoTocar={aoCadastro} />
       </View>
     </>
   );
@@ -354,8 +355,8 @@ function Abertura({ campos, erros, alterar, foco, ficha, contexto, emUso, aoCada
         </RegiaoViva>
       ) : (
         <View style={estilo.junto}>
-          <Texto papel="base">O cadastro não diz quanto dura depois de aberto. Sem isso, não há prazo nem aviso.</Texto>
-          <Botao rotulo="Alterar cadastro" aoTocar={aoCadastro} />
+          <Texto papel="base">Os dados do remédio não dizem quanto dura depois de aberto. Sem isso, não há prazo nem aviso.</Texto>
+          <Botao rotulo="Corrigir nome ou dados" aoTocar={aoCadastro} />
         </View>
       )}
       <Texto papel="base">
@@ -524,7 +525,7 @@ function usarEnvio({ ficha, modo, campos, contexto, foco, setErros }: DadosDoEnv
   const [salvo, setSalvo] = useState(false);
   // Trava síncrona: dois toques no mesmo instante não chegam a enviar duas vezes.
   const travado = useRef(false);
-  const concluir = usarConclusao(() => roteador.dismissTo(rotaDaFicha(ficha.id)));
+  const { concluir } = usarConclusao(() => roteador.dismissTo(rotaDaFicha(ficha.id)));
   // O frasco gravado por uma tentativa daqui não impede a repetição dela.
   const emUso = ficha.embalagem_aberta?.id === id ? null : ficha.embalagem_aberta;
 
@@ -612,30 +613,6 @@ function usarEnvio({ ficha, modo, campos, contexto, foco, setErros }: DadosDoEnv
   }
 
   return { emUso, enviando, travado, falha, primeira, semResposta: incertos.length > 0, contada, salvo, enviar };
-}
-
-// O envio pode terminar com a pessoa já em outra tela, e navegar ali fecharia a tela dela. Se esta
-// tela só ficou atrás de outra, a volta para cá é que segue adiante.
-function usarConclusao(seguir: () => void) {
-  const emFoco = useRef(false);
-  const pronta = useRef(false);
-  const seguirAtual = useRef(seguir);
-  useEffect(() => {
-    seguirAtual.current = seguir;
-  });
-  useFocusEffect(
-    useCallback(() => {
-      emFoco.current = true;
-      if (pronta.current) seguirAtual.current();
-      return () => {
-        emFoco.current = false;
-      };
-    }, []),
-  );
-  return () => {
-    pronta.current = true;
-    if (emFoco.current) seguirAtual.current();
-  };
 }
 
 // O foco por código: na web pede tabIndex, e no Android, elemento acessível.

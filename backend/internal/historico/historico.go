@@ -51,43 +51,9 @@ type Alteracao struct {
 // transação precisa ser desfeita: sem histórico, a alteração não entra.
 // O remédio já precisa existir. A alteração da cuidadora avisa os responsáveis.
 func Gravar(ctx context.Context, tx pgx.Tx, m acesso.Membro, a Alteracao) error {
-	if a.Tipo != TipoRemedio && a.Tipo != TipoPrescricao {
-		return fmt.Errorf("%w: tipo %q", ErrAlteracaoInvalida, a.Tipo)
-	}
-	if a.Item == uuid.Nil {
-		return fmt.Errorf("%w: item vazio", ErrAlteracaoInvalida)
-	}
-	antigo, err := objeto(a.Antigo)
+	id, err := inserir(ctx, tx, m, a)
 	if err != nil {
 		return err
-	}
-	novo, err := objeto(a.Novo)
-	if err != nil {
-		return err
-	}
-	if novo == nil {
-		return fmt.Errorf("%w: valor novo nulo", ErrAlteracaoInvalida)
-	}
-	motivo := a.Motivo
-	if antigo == nil {
-		// Motivo sem valor antigo é troca que esqueceu o Antigo.
-		if motivo != "" {
-			return fmt.Errorf("%w: motivo sem valor antigo", ErrAlteracaoInvalida)
-		}
-		motivo = motivoCadastro
-	}
-	if !motivoValido(motivo) {
-		return web.Falha(http.StatusUnprocessableEntity, "entrada_invalida", "motivo")
-	}
-	id, err := repository.New(tx).HistoricoGravar(ctx, repository.HistoricoGravarParams{
-		PacienteID: m.Paciente, RemedioID: a.Remedio, AutorID: m.Usuario,
-		Motivo: motivo, ItemTipo: a.Tipo, ItemID: a.Item, ValorAntigo: antigo, ValorNovo: novo,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return naoEncontrado()
-	}
-	if err != nil {
-		return fmt.Errorf("gravar o histórico: %w", err)
 	}
 	if m.Papel == "responsavel" {
 		return nil
@@ -95,6 +61,56 @@ func Gravar(ctx context.Context, tx pgx.Tx, m acesso.Membro, a Alteracao) error 
 	return aviso.Enfileirar(ctx, tx, aviso.Aviso{
 		Paciente: m.Paciente, Tipo: push.TipoPrescricaoAlterada, Assunto: id.String(), Para: aviso.Responsaveis,
 	})
+}
+
+// GravarSemAviso grava como Gravar, sem enfileirar `prescricao_alterada`. Serve ao
+// fato que tem push próprio: quem chama enfileira o dele.
+func GravarSemAviso(ctx context.Context, tx pgx.Tx, m acesso.Membro, a Alteracao) error {
+	_, err := inserir(ctx, tx, m, a)
+	return err
+}
+
+// inserir confere a alteração, grava a linha e devolve o id dela.
+func inserir(ctx context.Context, tx pgx.Tx, m acesso.Membro, a Alteracao) (uuid.UUID, error) {
+	if a.Tipo != TipoRemedio && a.Tipo != TipoPrescricao {
+		return uuid.Nil, fmt.Errorf("%w: tipo %q", ErrAlteracaoInvalida, a.Tipo)
+	}
+	if a.Item == uuid.Nil {
+		return uuid.Nil, fmt.Errorf("%w: item vazio", ErrAlteracaoInvalida)
+	}
+	antigo, err := objeto(a.Antigo)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	novo, err := objeto(a.Novo)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if novo == nil {
+		return uuid.Nil, fmt.Errorf("%w: valor novo nulo", ErrAlteracaoInvalida)
+	}
+	motivo := a.Motivo
+	if antigo == nil {
+		// Motivo sem valor antigo é troca que esqueceu o Antigo.
+		if motivo != "" {
+			return uuid.Nil, fmt.Errorf("%w: motivo sem valor antigo", ErrAlteracaoInvalida)
+		}
+		motivo = motivoCadastro
+	}
+	if !motivoValido(motivo) {
+		return uuid.Nil, web.Falha(http.StatusUnprocessableEntity, "entrada_invalida", "motivo")
+	}
+	id, err := repository.New(tx).HistoricoGravar(ctx, repository.HistoricoGravarParams{
+		PacienteID: m.Paciente, RemedioID: a.Remedio, AutorID: m.Usuario,
+		Motivo: motivo, ItemTipo: a.Tipo, ItemID: a.Item, ValorAntigo: antigo, ValorNovo: novo,
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, naoEncontrado()
+	}
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("gravar o histórico: %w", err)
+	}
+	return id, nil
 }
 
 // objeto converte o valor em objeto JSON. Nulo, inclusive ponteiro nulo, volta nil.

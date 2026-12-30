@@ -26,7 +26,11 @@ const RAIZ = join(APP, '..');
 const PACIENTE = '99999999-9999-4999-8999-999999999999';
 const INSULINA = '11111111-1111-4111-8111-111111111111';
 const MEIO_DIA = '2026-12-22T15:30:00Z';
-const CENARIOS = ['', 'vazio', 'conflito'];
+const CENARIOS = ['', 'vazio', 'conflito', 'parado', 'desfeito', 'muitos-parados'];
+const METOPROLOL = '66666666-6666-4666-8666-666666666666';
+const LOSARTANA = '22222222-2222-4222-8222-222222222222';
+const DIMENIDRINATO = '88888888-8888-4888-8888-888888888888';
+const CALCIO = '55555555-5555-4555-8555-555555555555';
 
 type Json = any;
 interface Resposta {
@@ -238,10 +242,10 @@ afterAll(() => rmSync(pasta, { recursive: true, force: true }));
 test('segue o contrato: leitura em cada cenário', async () => {
   const porta = await subir();
   for (const cenario of CENARIOS) {
-    const { itens } = await ler(porta, '/remedios', cenario);
+    const { itens, parados } = await ler(porta, '/remedios', cenario);
     for (const operacao of leituras) {
       const precisa = operacao.modelo.includes('{remedio}');
-      const alvos = precisa ? itens.map((item: Json) => item.id) : [INSULINA];
+      const alvos = precisa ? [...itens, ...parados].map((item: Json) => item.id) : [INSULINA];
       for (const remedio of alvos) {
         const caminho = preencher(operacao.modelo, { remedio });
         conferirContrato(operacao, await pedir(porta, 'GET', caminho, { cenario }));
@@ -266,11 +270,11 @@ test('sem sessão: o Eu responde 401, e o convite continua valendo', async () =>
 
 test('segue o contrato: escrita com os exemplos do contrato', async () => {
   const porta = await subir();
-  const cenario = 'conflito';
-  const { itens } = await ler(porta, '/registros', cenario);
-  const reposicoes = (await ler(porta, '/reposicoes', cenario)).itens;
-  const equipe = await ler(porta, '/equipe', cenario);
-  const { prescricoes } = await ler(porta, `/remedios/${INSULINA}`, cenario);
+  const { itens } = await ler(porta, '/registros', 'conflito');
+  const parado = (await ler(porta, `/remedios/${METOPROLOL}`, 'parado')).parada.id;
+  const reposicoes = (await ler(porta, '/reposicoes', 'conflito')).itens;
+  const equipe = await ler(porta, '/equipe', 'conflito');
+  const { prescricoes } = await ler(porta, `/remedios/${INSULINA}`, 'conflito');
   const emConflito = itens.find((item: Json) => item.conflito?.resolucao === null).id;
   const ids = {
     reposicao: reposicoes[0].id,
@@ -285,10 +289,14 @@ test('segue o contrato: escrita com os exemplos do contrato', async () => {
 
   const recusados: string[][] = [];
   for (const operacao of operacoes.filter(({ metodo }) => metodo !== 'GET')) {
-    const caminho = preencher(operacao.modelo, ids);
     const conteudo = operacao.definicao.requestBody?.content['application/json'];
     for (const [nome, exemplo] of exemplosDe(conteudo)) {
       const corpo = exemplo && { ...exemplo };
+      // Encerrar uma parada exige um remédio parado.
+      const encerra = operacao.modelo.includes('{parada}') || nome === 'volta_a_usar';
+      const cenario = encerra ? 'parado' : 'conflito';
+      const caminho = preencher(operacao.modelo, encerra ? { ...ids, remedio: METOPROLOL, parada: parado } : ids);
+      if (corpo?.parada) corpo.parada = parado;
       if (corpo?.prescricao_id) corpo.prescricao_id = ids.prescricao;
       if (operacao.modelo === '/api/convites/usar') corpo.codigo = codigos[nome];
       const resposta = await pedir(porta, operacao.metodo, caminho, { cenario, corpo });
@@ -309,7 +317,7 @@ test('segue o contrato: escrita com os exemplos do contrato', async () => {
   }
   expect(recusados.length).toBeGreaterThan(100);
   expect(recusados.filter(([, , , campo, detalhe]) => campo !== detalhe)).toEqual([]);
-  expect(await ler(porta, '/registros', cenario)).toEqual({
+  expect(await ler(porta, '/registros', 'conflito')).toEqual({
     itens,
     proximo_cursor: expect.any(String),
   });
@@ -336,7 +344,7 @@ test('rota do contrato: toda leitura responde, e o resto volta 404 no formato Er
 test('cenarios: cada cenário devolve dados diferentes', async () => {
   const porta = await subir();
   const doses = await Promise.all(CENARIOS.map((cenario) => ler(porta, '/doses', cenario)));
-  expect(new Set(doses.map((resposta) => JSON.stringify(resposta))).size).toBe(3);
+  expect(new Set(doses.map((resposta) => JSON.stringify(resposta))).size).toBe(CENARIOS.length);
 
   for (const rota of ['/remedios', '/registros', '/reposicoes']) {
     expect((await ler(porta, rota, 'vazio')).itens).toEqual([]);
@@ -403,6 +411,109 @@ test('prescricao: campo que não é do tipo volta 422', async () => {
   }
 });
 
+test('remedio: só o nome dispensa o motivo, e outro campo sem motivo volta 422', async () => {
+  const porta = await subir();
+  const rota = `/remedios/${INSULINA}`;
+  const { nome, unidade, via, rendimento, validade_aberto_dias, exige_receita, prazo_aviso_dias, saldo_minimo_doses } = await ler(porta, rota);
+  const atual = { nome, unidade, via, rendimento, validade_aberto_dias, exige_receita, prazo_aviso_dias, saldo_minimo_doses };
+  const casos: [Json, number][] = [
+    [{ nome: 'Nome certo' }, 200],
+    [{ nome: 'Nome certo', motivo: ' ' }, 200],
+    [{ prazo_aviso_dias: 33 }, 422],
+    [{ prazo_aviso_dias: 33, motivo: 'Compra demorada' }, 200],
+  ];
+  for (const [mudanca, status] of casos) {
+    const resposta = await pedir(porta, 'PUT', doPaciente(rota), { corpo: { ...atual, ...mudanca } });
+    expect([mudanca, resposta.status]).toEqual([mudanca, status]);
+  }
+});
+
+test('parado: o remédio sai de tudo que cobra, e a ficha guarda a parada', async () => {
+  const porta = await subir();
+  const cenario = 'parado';
+  const { itens, parados } = await ler(porta, '/remedios', cenario);
+  expect(parados.map((item: Json) => item.id)).toEqual([METOPROLOL, DIMENIDRINATO, CALCIO]);
+  expect(itens.map((item: Json) => item.id)).not.toEqual(expect.arrayContaining([METOPROLOL]));
+  const prazo = (item: Json) => Date.parse(item.parada.desfazer_ate) > Date.parse(MEIO_DIA);
+  expect(parados.map(prazo)).toEqual([true, true, false]);
+
+  const fora = new Set(parados.map((item: Json) => item.id));
+  const { doses, se_necessario } = await ler(porta, '/doses', cenario);
+  const cobradas = doses.filter((dose: Json) => dose.registros.length === 0);
+  const { itens: compras } = await ler(porta, '/reposicoes', cenario);
+  for (const item of [...cobradas, ...se_necessario, ...compras]) expect(fora.has(item.remedio_id)).toBe(false);
+
+  const ficha = await ler(porta, `/remedios/${METOPROLOL}`, cenario);
+  expect([ficha.prescricoes, ficha.dias_restantes, ficha.baixo]).toEqual([[], null, false]);
+  expect(ficha.parada.prescricoes).toHaveLength(1);
+  expect(ficha.sem_registro.map((dose: Json) => [dose.situacao, dose.conferir_por])).toEqual([['atrasada', null]]);
+  const emUso = await ler(porta, `/remedios/${INSULINA}`, cenario);
+  expect([emUso.parada, emUso.sem_registro]).toEqual([null, []]);
+});
+
+test('muitos-parados: doze parados, dois no prazo, e nenhum em uso', async () => {
+  const porta = await subir();
+  const { itens, parados } = await ler(porta, '/remedios', 'muitos-parados');
+  expect(itens).toEqual([]);
+  expect(new Set(parados.map((item: Json) => item.id)).size).toBe(12);
+  const horas = parados.map((item: Json) => item.parada.parado_em);
+  expect(horas).toEqual([...horas].sort().reverse());
+  expect(parados.filter((item: Json) => item.parada.desfazer_ate > MEIO_DIA)).toHaveLength(2);
+});
+
+test('desfeito: a dose do intervalo pede conferência por parada, na lista e na ficha', async () => {
+  const porta = await subir();
+  const { doses } = await ler(porta, '/doses', 'desfeito');
+  const porParada = doses.filter((dose: Json) => dose.conferir_por === 'parada');
+  expect(porParada.map((dose: Json) => [dose.remedio_id, dose.situacao])).toEqual([[LOSARTANA, 'conferir_antes']]);
+  const ficha = await ler(porta, `/remedios/${LOSARTANA}`, 'desfeito');
+  expect([ficha.parada, ficha.sem_registro]).toEqual([null, porParada]);
+  const mudanca = (await ler(porta, '/doses', 'conflito')).doses.filter((d: Json) => d.conferir_por !== null);
+  expect(mudanca.map((dose: Json) => dose.conferir_por)).toEqual(['mudanca']);
+});
+
+test('parar e voltar: cada 409 da spec', async () => {
+  const porta = await subir();
+  const cenario = 'parado';
+  const paradas: Record<string, string> = {};
+  for (const { id, parada } of (await ler(porta, '/remedios', cenario)).parados) paradas[id] = parada.id;
+  const fixa = { id: PACIENTE, tipo: 'fixa', quantidade: '1', horarios: ['08:00'] };
+  const desfazer = (remedio: string, parada: string) => `/remedios/${remedio}/paradas/${parada}/desfazer`;
+  const { prescricoes } = (await ler(porta, `/remedios/${METOPROLOL}`, cenario)).parada;
+  const naHora = {
+    id: PACIENTE, prescricao_id: prescricoes[0].id, ocorrido_em: MEIO_DIA, resultado: 'dada', origem: 'na_hora', confirmacoes: [],
+  };
+  const casos: [string, Json, number, string | undefined][] = [
+    [`/remedios/${METOPROLOL}/paradas`, { id: PACIENTE, motivo: 'x' }, 200, undefined],
+    [`/remedios/${INSULINA}/paradas`, { id: PACIENTE, motivo: 'x' }, 201, undefined],
+    [desfazer(CALCIO, paradas[CALCIO]), {}, 409, 'prazo_encerrado'],
+    [desfazer(DIMENIDRINATO, paradas[DIMENIDRINATO]), {}, 409, 'nome_repetido'],
+    [desfazer(DIMENIDRINATO, paradas[DIMENIDRINATO]), { confirma_nome: true }, 200, undefined],
+    [desfazer(INSULINA, paradas[METOPROLOL]), {}, 404, 'nao_encontrado'],
+    [`/remedios/${METOPROLOL}/prescricoes`, fixa, 409, 'remedio_parado'],
+    [`/remedios/${INSULINA}/prescricoes`, { ...fixa, parada: PACIENTE }, 404, 'nao_encontrado'],
+    [`/remedios/${CALCIO}/prescricoes`, { ...fixa, parada: paradas[CALCIO] }, 201, undefined],
+    [`/prescricoes/${prescricoes[0].id}/alterar`, { ...fixa, motivo: 'x', comecar_agora: false }, 409, 'remedio_parado'],
+    ['/doses', naHora, 409, 'fora_do_limite'],
+    ['/doses', { ...naHora, confirmacoes: ['fora_do_limite'] }, 201, undefined],
+    ['/doses', { ...naHora, origem: 'fila' }, 201, undefined],
+    ['/doses', { ...naHora, ocorrido_em: '2026-12-22T10:00:00Z' }, 201, undefined],
+  ];
+  for (const [rota, corpo, status, codigo] of casos) {
+    const resposta = await pedir(porta, 'POST', doPaciente(rota), { cenario, corpo });
+    expect([rota, corpo, resposta.status, resposta.corpo.codigo]).toEqual([rota, corpo, status, codigo]);
+  }
+  const terminou = '90000000-0000-4000-8000-000000000009';
+  const denovo = await pedir(porta, 'POST', doPaciente(desfazer(LOSARTANA, terminou)), { cenario: 'desfeito', corpo: {} });
+  expect([denovo.status, denovo.corpo.parada]).toEqual([200, null]);
+  const tarde = await pedir(porta, 'POST', doPaciente(`/remedios/${LOSARTANA}/prescricoes`), { cenario: 'desfeito', corpo: { ...fixa, parada: terminou } });
+  expect([tarde.status, tarde.corpo.codigo]).toEqual([409, 'remedio_em_uso']);
+  const recusa = await pedir(porta, 'POST', doPaciente('/doses'), { cenario, corpo: naHora });
+  expect(recusa.corpo.detalhe).toMatch(/^Este remédio parou de ser usado às \d{1,2}h\d{2}, por .+\.$/);
+  const parou = await pedir(porta, 'POST', doPaciente(`/remedios/${INSULINA}/paradas`), { corpo: { id: PACIENTE, motivo: 'Tratamento acabou' } });
+  expect([parou.corpo.parada.id, parou.corpo.parada.motivo, parou.corpo.prescricoes]).toEqual([PACIENTE, 'Tratamento acabou', []]);
+});
+
 test('prescricao: o fim entra, e antes do primeiro dia volta 422', async () => {
   const porta = await subir();
   const corpo = { id: PACIENTE, tipo: 'fixa', quantidade: '1', horarios: ['08:00'] };
@@ -429,24 +540,33 @@ const PRIMEIRA_DOBRA: Record<string, string[]> = {
   'remedios-vazio': ['remedios-vazio'],
   'remedio-novo': ['remedio-form-nome'],
   'remedio-cadastro': ['remedio-form-nome'],
-  'remedio-ficha': ['remedio-ficha-saldo', 'remedio-ficha-prazo', 'remedio-ficha-horarios'],
+  'remedio-ficha': ['remedio-ficha-editar', 'remedio-ficha-saldo', 'remedio-ficha-prazo', 'remedio-ficha-horarios'],
   'remedio-prescricao': ['remedio-prescricao-quantidade', 'remedio-prescricao-horarios'],
   'remedio-estoque': ['remedio-estoque-saldo', 'remedio-estoque-quantidade'],
   reposicao: ['reposicao-situacao', 'reposicao-responsavel'],
   'reposicao-vazia': ['reposicao-vazia'],
+  mais: ['mais-equipe', 'mais-avisos', 'mais-sair'],
   equipe: ['equipe-pessoa', 'equipe-papel'],
   'paciente-dados': ['paciente-dados-nome', 'paciente-dados-alergias'],
+  'remedio-parado': ['remedio-parado'],
+  'remedio-parado-prazo': ['remedio-parado'],
+  'remedio-voltar': ['remedio-prescricao-antes'],
+  'remedios-parados': ['remedios-item'],
+  'hoje-parado': ['hoje-parado'],
+  'remedio-parar': ['remedio-parar-doses'],
 };
-const SEM_ACAO = ['convite-vencido', 'reposicao-vazia'];
+const SEM_ACAO = ['convite-vencido', 'reposicao-vazia', 'mais'];
 
 test('ids de tela: os do JSON são os da tabela Contrato de tela', () => {
   const { telas, viewports } = JSON.parse(readFileSync(join(RAIZ, 'sancho-telas.json'), 'utf8'));
-  const spec = readFileSync(join(RAIZ, 'docs/specs/2026-12-22-lilica-v1.md'), 'utf8');
-  const secao = spec.split('## Contrato de tela')[1].split('\n## ')[0];
-  const linhas = secao.split('\n').filter((linha) => linha.startsWith('| `'));
-  const ids = linhas.flatMap((linha) =>
-    [...linha.split('|')[1].matchAll(/`([^`]+)`/g)].map(([, id]) => id),
-  );
+  const idsDaSpec = (nome: string) => {
+    const secao = readFileSync(join(RAIZ, `docs/specs/${nome}.md`), 'utf8').split('## Contrato de tela')[1].split('\n## ')[0];
+    const linhas = secao.split('\n').filter((linha) => linha.startsWith('| `'));
+    return linhas.flatMap((linha) => [...linha.split('|')[1].matchAll(/`([^`]+)`/g)].map(([, id]) => id));
+  };
+  // A tela de parar entra na etapa 2. Até lá, a tabela nova só diz o que pode existir.
+  const novas = idsDaSpec('2026-12-30-parar-de-usar').filter((id) => id in telas);
+  const ids = [...idsDaSpec('2026-12-22-lilica-v1'), ...novas];
   expect(ids.length).toBeGreaterThan(0);
   expect(Object.keys(telas).sort()).toEqual([...ids].sort());
   expect(viewports).toContain('360x740');

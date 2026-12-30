@@ -88,6 +88,13 @@ describe('Tela', () => {
     expect(rn.screen.getByTestId('tela-conteudo')).not.toHaveStyle({ alignSelf: 'center' });
   });
 
+  it('ao lado do título: no celular não vai para o rodapé, e desce sem espremer o título', async () => {
+    await largura(320);
+    await montar({ acao: undefined, aoLadoDoTitulo: <Botao rotulo="Editar" aoTocar={() => undefined} testID="editar" /> });
+    expect(rn.screen.queryByTestId('rodape')).toBeNull();
+    expect(rn.screen.getByTestId('editar').parent).toHaveStyle({ flexDirection: 'row', flexWrap: 'wrap' });
+  });
+
   it('volta: diz para onde vai', async () => {
     const aoTocar = jest.fn();
     await montar({ volta: { rotulo: 'Remédios', aoTocar } });

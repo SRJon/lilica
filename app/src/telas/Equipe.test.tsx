@@ -17,7 +17,7 @@ let mockEu = 'ana';
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
-  useRouter: () => ({ push: mockAbrir }),
+  useRouter: () => ({ dismissTo: mockAbrir }),
   useFocusEffect: (efeito: () => undefined | (() => void)) =>
     useEffect(() => {
       const sair = efeito();
@@ -35,10 +35,6 @@ jest.mock('../api/cliente', () => ({
   usarPaciente: () => ({ ...mockPaciente, papel: mockPapelDoPaciente }),
 }));
 jest.mock('../api/sessao', () => ({ usarSessao: () => ({ estado: 'dentro', eu: { usuario: { id: mockEu } } }) }));
-const mockConta = jest.fn(() => null);
-const mockAvisos = jest.fn(() => null);
-jest.mock('../componentes/AtivarAvisos', () => ({ AtivarAvisos: () => mockAvisos() }));
-jest.mock('./Conta', () => ({ Conta: () => mockConta() }));
 jest.mock('../api/consultas', () => ({ usarEquipe: (...args: unknown[]) => mockEquipe(...args) }));
 jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
   __esModule: true,
@@ -181,7 +177,7 @@ describe('Equipe', () => {
     expect(rn.screen.queryByText('Removidas')).toBeNull();
     expect(rn.screen.queryByText('Links pendentes')).toBeNull();
     expect(rn.screen.getAllByRole('button')).toHaveLength(1);
-    expect(rn.screen.getByRole('button', { name: 'Dados da pessoa cuidada' })).toBeTruthy();
+    expect(rn.screen.getByRole('button', { name: 'Voltar para Mais' })).toBeTruthy();
     expect(rn.screen.queryByRole('button', { name: 'Convidar pessoa' })).toBeNull();
     expect(rn.screen.queryByRole('button', { name: /Opções de/ })).toBeNull();
     const papeis = rn.screen.getAllByTestId('equipe-papel').map((no) => rn.within(no).getByText(/Responsável|Cuidadora/).props.children);
@@ -314,18 +310,11 @@ describe('Equipe', () => {
     expect(rn.screen.getAllByText('Vale até 24 de dezembro, às 8h')).toHaveLength(2);
   });
 
-  it.each(['responsavel', 'cuidadora'])('%s: abre os dados da pessoa cuidada', async (papel) => {
-    mockPapelDoPaciente = papel;
+  it('volta para Mais, e não repete o que mora lá', async () => {
     await montar();
-    await rn.fireEvent.press(rn.screen.getByRole('button', { name: 'Dados da pessoa cuidada' }));
-    expect(mockAbrir).toHaveBeenCalledWith('/equipe/paciente');
-  });
-
-  it('a tela termina nos avisos e na conta de quem usa', async () => {
-    mockConta.mockClear();
-    await montar();
-    expect(mockConta).toHaveBeenCalled();
-    expect(mockAvisos).toHaveBeenCalled();
+    await tocar('button', 'Voltar para Mais');
+    expect(mockAbrir).toHaveBeenCalledWith('/mais');
+    for (const texto of ['Pessoa cuidada', 'Avisos', 'Sair da conta']) expect(rn.screen.queryByText(texto)).toBeNull();
   });
 
   it('convidar: nenhum papel vem escolhido', async () => {

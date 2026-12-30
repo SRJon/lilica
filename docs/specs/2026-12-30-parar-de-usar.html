@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Lilica - parar de usar um remédio</title>
+<style>:root {
+  /* Surfaces */
+  --st-bg:           #FAF9F5;  /* page background, warm off-white */
+  --st-bg-alt:       #F0EEE6;  /* alternate surface, chips */
+  --st-surface:      #FFFFFF;  /* cards, elevated surfaces */
+  --st-border:       #E3DACC;  /* warm border, primary divider */
+  --st-border-soft:  #F0EEE6;  /* subtle separator */
+  --st-ink:          #141413;  /* primary text, near-black, warm */
+  --st-ink-soft:     #3D3D3A;  /* strong-but-not-headline text */
+  --st-ink-muted:    #87867F;  /* meta, captions, eyebrow */
+  --st-ink-faint:    #D1CFC5;  /* placeholder, decorative numbers */
+
+  /* Accents */
+  --st-accent:       #D97757;  /* terracotta, primary accent */
+  --st-accent-soft:  #F5E1D4;  /* tinted bg for accent chips/callouts */
+  --st-rose:         #E0897A;  /* soft rose, secondary emphasis */
+  --st-rose-soft:    #F8DDD5;
+
+  /* Status */
+  --st-olive:        #788C5D;  /* "safe", "resolved", "passing" */
+  --st-olive-soft:   #DCE3CC;
+  --st-olive-light:  #A3B88A;  /* lighter olive, decorative */
+  --st-amber:        #B47A3C;  /* "worth a look", "warning" */
+  --st-amber-soft:   #EDD9B7;
+  --st-crimson:      #B0533C;  /* "needs attention", "blocker" */
+  --st-crimson-soft: #F0CFC3;
+  --st-azure:        #3D6688;  /* "info", "note" */
+  --st-azure-soft:   #CDDAE6;
+
+  /* Inverted (for TL;DR box) */
+  --st-invert-bg:    #141413;
+  --st-invert-ink:   #F0EEE6;
+
+  /* Typography */
+  --st-font-serif: ui-serif, "Iowan Old Style", "Apple Garamond", Baskerville,
+                   "Times New Roman", "Droid Serif", Times, "Source Serif Pro",
+                   serif;
+  --st-font-sans:  system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
+                   Roboto, "Helvetica Neue", Arial, sans-serif;
+  --st-font-mono:  ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas,
+                   "Liberation Mono", monospace;
+
+  /* Spacing (4px base) */
+  --st-space-1: 0.25rem;
+  --st-space-2: 0.5rem;
+  --st-space-3: 0.75rem;
+  --st-space-4: 1rem;
+  --st-space-5: 1.25rem;
+  --st-space-6: 1.5rem;
+  --st-space-8: 2rem;
+  --st-space-10: 2.5rem;
+  --st-space-12: 3rem;
+  --st-space-16: 4rem;
+  --st-space-20: 5rem;
+
+  /* Radius and shadow */
+  --st-radius-sm: 4px;
+  --st-radius:    8px;
+  --st-radius-lg: 12px;
+  --st-radius-xl: 16px;
+  --st-shadow:    0 1px 2px rgba(20, 20, 19, 0.04),
+                  0 2px 8px rgba(20, 20, 19, 0.04);
+
+  /* Layout */
+  --st-content-width: 1100px;    /* main column — wide enough for 80-col code blocks */
+  --st-wide-width:    1320px;    /* with sidebar nav */
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0; padding: 0;
+  font-family: var(--st-font-sans);
+  font-size: 16px;
+  line-height: 1.65;
+  color: var(--st-ink);
+  background: var(--st-bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.st-doc {
+  max-width: var(--st-content-width);
+  margin: 0 auto;
+  padding: var(--st-space-16) var(--st-space-6) var(--st-space-12);
+}
+
+/* Eyebrow text */
+.st-eyebrow {
+  font-family: var(--st-font-mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  margin: 0 0 var(--st-space-4);
+}
+
+/* Title */
+.st-title {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: clamp(2rem, 5vw, 2.75rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  color: var(--st-ink);
+  margin: 0 0 var(--st-space-6);
+}
+.st-title em.st-accent {
+  font-style: italic;
+  color: var(--st-accent);
+  font-weight: 500;
+}
+
+/* Lede */
+.st-lede {
+  font-size: 1.1rem;
+  line-height: 1.6;
+  color: var(--st-ink-soft);
+  margin: 0 0 var(--st-space-8);
+  max-width: 60ch;
+}
+
+/* Section headings */
+h2 {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: clamp(1.4rem, 3vw, 1.75rem);
+  letter-spacing: -0.005em;
+  margin: var(--st-space-16) 0 var(--st-space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--st-space-3);
+}
+h3 {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: 1.2rem;
+  margin: var(--st-space-8) 0 var(--st-space-3);
+}
+h4 {
+  font-family: var(--st-font-sans);
+  font-weight: 600;
+  font-size: 1rem;
+  margin: var(--st-space-6) 0 var(--st-space-2);
+}
+
+/* Section number chip — used inside h2 */
+.st-section-num {
+  display: inline-block;
+  font-family: var(--st-font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  background: var(--st-bg-alt);
+  color: var(--st-ink-muted);
+  padding: 3px var(--st-space-2);
+  border-radius: var(--st-radius-sm);
+  letter-spacing: 0.05em;
+  vertical-align: middle;
+}
+
+p { margin: 0 0 var(--st-space-4); }
+a {
+  color: var(--st-accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+a:hover { color: var(--st-rose); }
+
+ul, ol { margin: 0 0 var(--st-space-4); padding-left: var(--st-space-6); }
+li { margin-bottom: var(--st-space-2); line-height: 1.6; }
+li::marker { color: var(--st-accent); }
+
+strong { font-weight: 600; color: var(--st-ink); }
+em { color: var(--st-ink-soft); font-style: italic; }
+
+hr {
+  border: none;
+  border-top: 1px solid var(--st-border);
+  margin: var(--st-space-10) 0;
+}
+
+/* Inline code */
+code {
+  font-family: var(--st-font-mono);
+  font-size: 0.88em;
+  background: var(--st-bg-alt);
+  padding: 2px 6px;
+  border-radius: var(--st-radius-sm);
+  color: var(--st-ink);
+}
+
+/* Code blocks */
+pre {
+  background: var(--st-invert-bg);
+  color: var(--st-invert-ink);
+  padding: var(--st-space-4) var(--st-space-5);
+  border-radius: var(--st-radius);
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.55;
+  margin: var(--st-space-4) 0;
+  /* min-width:0 lets the block shrink and scroll inside a flex/grid parent.
+     Without it, flex's default min-width:auto makes long code overflow the page. */
+  min-width: 0;
+  max-width: 100%;
+}
+pre code {
+  background: none;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+}
+
+/* Status pills (row under title) */
+.st-pills {
+  display: flex;
+  gap: var(--st-space-2);
+  flex-wrap: wrap;
+  margin: 0 0 var(--st-space-6);
+}
+.st-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--st-space-2);
+  padding: 4px var(--st-space-3);
+  border-radius: 999px;
+  font-family: var(--st-font-mono);
+  font-size: 0.78rem;
+  letter-spacing: 0.01em;
+  background: var(--st-bg-alt);
+  color: var(--st-ink-soft);
+  border: 1px solid var(--st-border-soft);
+}
+.st-pill .st-pill-label {
+  color: var(--st-ink-muted);
+}
+.st-pill .st-pill-value {
+  color: var(--st-ink);
+  font-weight: 500;
+}
+.st-pill--accent  { background: var(--st-accent-soft);  color: var(--st-accent);  border-color: transparent; }
+.st-pill--olive   { background: var(--st-olive-soft);   color: var(--st-olive);   border-color: transparent; }
+.st-pill--amber   { background: var(--st-amber-soft);   color: var(--st-amber);   border-color: transparent; }
+.st-pill--crimson { background: var(--st-crimson-soft); color: var(--st-crimson); border-color: transparent; }
+.st-pill--azure   { background: var(--st-azure-soft);   color: var(--st-azure);   border-color: transparent; }
+
+/* TL;DR / inverted box */
+.st-tldr {
+  background: var(--st-invert-bg);
+  color: var(--st-invert-ink);
+  padding: var(--st-space-6) var(--st-space-6);
+  border-radius: var(--st-radius);
+  margin: 0 0 var(--st-space-10);
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+.st-tldr-label {
+  font-family: var(--st-font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-2);
+}
+.st-tldr p { margin: 0; }
+.st-tldr strong {
+  color: #FFFFFF;
+}
+.st-tldr em {
+  color: var(--st-accent-soft);
+  font-style: italic;
+}
+.st-tldr code {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--st-invert-ink);
+}
+
+/* Stats row (effort, files, risk, etc.) */
+.st-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--st-space-3);
+  margin: 0 0 var(--st-space-10);
+}
+.st-stat {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-4);
+}
+.st-stat-label {
+  font-family: var(--st-font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-2);
+}
+.st-stat-value {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: 1.15rem;
+  color: var(--st-ink);
+}
+.st-stat--accent .st-stat-value { color: var(--st-accent); }
+
+/* Timeline (vertical, used in plans + incident reports) */
+.st-timeline {
+  position: relative;
+  margin: var(--st-space-6) 0;
+  padding-left: var(--st-space-6);
+  border-left: 1px solid var(--st-border);
+}
+.st-timeline-item {
+  position: relative;
+  padding-bottom: var(--st-space-6);
+}
+.st-timeline-item:last-child { padding-bottom: 0; }
+.st-timeline-dot {
+  position: absolute;
+  left: calc(-1 * var(--st-space-6) - 5px);
+  top: 6px;
+  width: 10px; height: 10px;
+  border-radius: 50%;
+  background: var(--st-ink-muted);
+  border: 2px solid var(--st-bg);
+}
+.st-timeline-dot--accent  { background: var(--st-accent); }
+.st-timeline-dot--olive   { background: var(--st-olive); }
+.st-timeline-dot--crimson { background: var(--st-crimson); }
+.st-timeline-dot--hollow {
+  background: var(--st-bg);
+  border: 2px solid var(--st-accent);
+}
+.st-timeline-meta {
+  font-family: var(--st-font-mono);
+  font-size: 0.75rem;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-1);
+}
+.st-timeline-title {
+  font-weight: 600;
+  margin: 0 0 var(--st-space-2);
+}
+.st-timeline-desc {
+  color: var(--st-ink-soft);
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+/* Tag chips (file paths, tech, etc.) */
+.st-tag {
+  display: inline-block;
+  font-family: var(--st-font-mono);
+  font-size: 0.78rem;
+  background: var(--st-bg-alt);
+  color: var(--st-ink-soft);
+  padding: 2px var(--st-space-2);
+  border-radius: var(--st-radius-sm);
+  margin: 2px 4px 2px 0;
+}
+
+/* Risk map (used in code review) */
+.st-risk-map {
+  display: flex;
+  gap: var(--st-space-2);
+  flex-wrap: wrap;
+  margin: var(--st-space-3) 0;
+}
+.st-risk-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--st-space-2);
+  font-family: var(--st-font-mono);
+  font-size: 0.82rem;
+  padding: 6px var(--st-space-3);
+  border-radius: var(--st-radius);
+  background: var(--st-bg-alt);
+  color: var(--st-ink-soft);
+}
+.st-risk-item::before {
+  content: "";
+  display: inline-block;
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--st-olive);
+}
+.st-risk-item--watch        { background: var(--st-amber-soft);   color: var(--st-amber); }
+.st-risk-item--watch::before { background: var(--st-amber); }
+.st-risk-item--attention    { background: var(--st-crimson-soft); color: var(--st-crimson); }
+.st-risk-item--attention::before { background: var(--st-crimson); }
+.st-risk-legend {
+  display: flex;
+  gap: var(--st-space-4);
+  font-family: var(--st-font-mono);
+  font-size: 0.75rem;
+  color: var(--st-ink-muted);
+  margin-top: var(--st-space-2);
+}
+.st-risk-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.st-risk-legend-item::before {
+  content: "";
+  display: inline-block;
+  width: 7px; height: 7px;
+  border-radius: 50%;
+}
+.st-risk-legend-item.safe::before      { background: var(--st-olive); }
+.st-risk-legend-item.watch::before     { background: var(--st-amber); }
+.st-risk-legend-item.attention::before { background: var(--st-crimson); }
+
+/* Callouts */
+.st-callout {
+  background: var(--st-bg-alt);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-4) var(--st-space-5);
+  margin: var(--st-space-4) 0;
+}
+.st-callout-label {
+  font-family: var(--st-font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-2);
+}
+.st-callout p:last-child { margin-bottom: 0; }
+.st-callout--accent   { background: var(--st-accent-soft); }
+.st-callout--accent .st-callout-label { color: var(--st-accent); }
+.st-callout--olive    { background: var(--st-olive-soft); }
+.st-callout--olive .st-callout-label { color: var(--st-olive); }
+.st-callout--amber    { background: var(--st-amber-soft); }
+.st-callout--amber .st-callout-label { color: var(--st-amber); }
+.st-callout--crimson  { background: var(--st-crimson-soft); }
+.st-callout--crimson .st-callout-label { color: var(--st-crimson); }
+.st-callout--azure    { background: var(--st-azure-soft); }
+.st-callout--azure .st-callout-label { color: var(--st-azure); }
+
+/* Cards (for exploration/alternatives, design options) */
+.st-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--st-space-4);
+  margin: var(--st-space-6) 0;
+}
+.st-card {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--st-space-3);
+}
+.st-card-eyebrow {
+  font-family: var(--st-font-mono);
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+}
+.st-card-title {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: 1.15rem;
+  margin: 0;
+}
+.st-card-body {
+  font-size: 0.95rem;
+  color: var(--st-ink-soft);
+  margin: 0;
+  flex: 1;
+}
+
+/* Tables */
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: var(--st-space-4) 0;
+  font-size: 0.92rem;
+  background: var(--st-surface);
+  border-radius: var(--st-radius);
+  overflow: hidden;
+  border: 1px solid var(--st-border);
+}
+thead { background: var(--st-bg-alt); }
+th {
+  text-align: left;
+  padding: var(--st-space-3) var(--st-space-4);
+  font-family: var(--st-font-mono);
+  font-weight: 500;
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  border-bottom: 1px solid var(--st-border);
+}
+td {
+  padding: var(--st-space-3) var(--st-space-4);
+  border-bottom: 1px solid var(--st-border-soft);
+  vertical-align: top;
+}
+tr:last-child td { border-bottom: none; }
+
+/* Checklist
+   The li is NOT a flex container. A checklist item can hold rich content
+   (<pre>, <code>, <br>, prose), and flex would turn each child into a
+   separate flex item — text collapses into narrow columns and code blocks
+   overflow. The checkbox is an absolutely positioned marker instead. */
+.st-checklist { list-style: none; padding: 0; margin: var(--st-space-4) 0; }
+.st-checklist li {
+  position: relative;
+  padding: var(--st-space-3) 0 var(--st-space-3) calc(14px + var(--st-space-3));
+  border-bottom: 1px solid var(--st-border-soft);
+  min-width: 0;
+}
+.st-checklist li:last-child { border-bottom: none; }
+.st-checklist li::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: calc(var(--st-space-3) + 0.3em);
+  width: 14px; height: 14px;
+  border: 1.5px solid var(--st-ink-muted);
+  border-radius: 3px;
+}
+.st-checklist li.done {
+  color: var(--st-ink-muted);
+  text-decoration: line-through;
+  text-decoration-color: var(--st-ink-faint);
+}
+.st-checklist li.done::before {
+  background: var(--st-olive);
+  border-color: var(--st-olive);
+}
+
+/* Collapsibles */
+details {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-3) var(--st-space-4);
+  margin: var(--st-space-3) 0;
+}
+details summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--st-ink);
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: var(--st-space-2);
+}
+details summary::before {
+  content: "▸";
+  color: var(--st-accent);
+  font-size: 0.85rem;
+  transition: transform 0.15s;
+}
+details[open] summary::before { transform: rotate(90deg); }
+details > *:not(summary) { margin-top: var(--st-space-3); }
+
+/* Diagrams */
+.st-diagram {
+  display: block;
+  margin: var(--st-space-6) auto;
+  max-width: 100%;
+  height: auto;
+}
+
+/* Diff block (code review) */
+.st-diff {
+  background: var(--st-invert-bg);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-3) 0;
+  overflow-x: auto;
+  font-family: var(--st-font-mono);
+  font-size: 0.82rem;
+  line-height: 1.55;
+  margin: var(--st-space-4) 0;
+}
+.st-diff-hunk {
+  padding: 2px var(--st-space-4);
+  color: var(--st-ink-muted);
+  background: rgba(255, 255, 255, 0.04);
+}
+.st-diff-line {
+  display: flex;
+  padding: 1px var(--st-space-4);
+  color: var(--st-invert-ink);
+  white-space: pre;
+}
+.st-diff-num {
+  display: inline-block;
+  width: 2.5em;
+  color: var(--st-ink-muted);
+  flex-shrink: 0;
+  text-align: right;
+  padding-right: var(--st-space-3);
+  user-select: none;
+}
+.st-diff-add { background: rgba(120, 140, 93, 0.15); }
+.st-diff-add .st-diff-content { color: #C5D9A8; }
+.st-diff-del { background: rgba(176, 83, 60, 0.18); }
+.st-diff-del .st-diff-content { color: #E8B2A1; }
+
+/* PR header card */
+.st-pr-header {
+  background: var(--st-surface);
+  border: 1px solid var(--st-border);
+  border-radius: var(--st-radius);
+  padding: var(--st-space-5) var(--st-space-6);
+  margin: 0 0 var(--st-space-8);
+}
+.st-pr-eyebrow {
+  font-family: var(--st-font-mono);
+  font-size: 0.78rem;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-2);
+}
+.st-pr-title {
+  font-family: var(--st-font-serif);
+  font-weight: 500;
+  font-size: 1.65rem;
+  margin: 0 0 var(--st-space-4);
+}
+.st-pr-meta {
+  display: flex;
+  gap: var(--st-space-4);
+  align-items: center;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+}
+.st-pr-author {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--st-space-2);
+}
+.st-pr-avatar {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  background: var(--st-accent);
+  color: var(--st-bg);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--st-font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+.st-pr-branch {
+  font-family: var(--st-font-mono);
+  font-size: 0.85rem;
+  background: var(--st-bg-alt);
+  padding: 4px var(--st-space-2);
+  border-radius: var(--st-radius-sm);
+}
+
+/* Footer */
+.st-footer {
+  text-align: center;
+  padding: var(--st-space-8) var(--st-space-6) var(--st-space-12);
+  color: var(--st-ink-muted);
+  font-size: 0.85rem;
+}
+.st-mono { font-family: var(--st-font-mono); font-size: 0.85em; }
+
+/* Wide layout (for docs with sidebar TOC) */
+.st-doc--wide {
+  max-width: var(--st-wide-width);
+  display: grid;
+  grid-template-columns: 1fr 200px;
+  gap: var(--st-space-12);
+}
+.st-toc {
+  position: sticky;
+  top: var(--st-space-8);
+  font-family: var(--st-font-mono);
+  font-size: 0.82rem;
+  align-self: start;
+}
+.st-toc-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--st-ink-muted);
+  margin-bottom: var(--st-space-3);
+}
+.st-toc ul { list-style: none; padding: 0; margin: 0; }
+.st-toc li { margin-bottom: var(--st-space-2); }
+.st-toc a {
+  color: var(--st-ink-soft);
+  text-decoration: none;
+}
+.st-toc a:hover { color: var(--st-accent); }
+
+@media (max-width: 768px) {
+  .st-doc { padding: var(--st-space-8) var(--st-space-4) var(--st-space-8); }
+  .st-doc--wide { grid-template-columns: 1fr; }
+  .st-toc { position: static; }
+}
+
+:root{color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not(:has(#t-claro:checked)){--st-bg:#1A1917;--st-bg-alt:#2A2825;--st-surface:#22201E;--st-border:#45413A;--st-border-soft:#34312C;--st-ink:#F0EEE6;--st-ink-soft:#D1CFC5;--st-ink-muted:#A3A198;--st-ink-faint:#5A574F;--st-accent:#E8916F;--st-accent-soft:#4A2E22;--st-olive:#A3B88A;--st-olive-soft:#333C28;--st-amber:#DDAA6C;--st-amber-soft:#46351F;--st-crimson:#E58D75;--st-crimson-soft:#4A2A21;--st-invert-bg:#0F0E0D;color-scheme:dark;}}
+:root:has(#t-escuro:checked){--st-bg:#1A1917;--st-bg-alt:#2A2825;--st-surface:#22201E;--st-border:#45413A;--st-border-soft:#34312C;--st-ink:#F0EEE6;--st-ink-soft:#D1CFC5;--st-ink-muted:#A3A198;--st-ink-faint:#5A574F;--st-accent:#E8916F;--st-accent-soft:#4A2E22;--st-olive:#A3B88A;--st-olive-soft:#333C28;--st-amber:#DDAA6C;--st-amber-soft:#46351F;--st-crimson:#E58D75;--st-crimson-soft:#4A2A21;--st-invert-bg:#0F0E0D;color-scheme:dark;}
+.tema{border:0;padding:0;margin:0 0 var(--st-space-6);display:flex;gap:var(--st-space-4);font-family:var(--st-font-mono);font-size:.8rem;color:var(--st-ink-soft)}
+.rola{overflow-x:auto}
+.cx{fill:var(--st-surface);stroke:var(--st-border);stroke-width:1.5}.ca{fill:var(--st-accent-soft);stroke:var(--st-accent);stroke-width:1.5}
+.tt{font:500 14px var(--st-font-serif);fill:var(--st-ink)}.ts{font:11px var(--st-font-mono);fill:var(--st-ink-muted)}
+.ln{stroke:var(--st-ink-muted);stroke-width:1.5;fill:none}
+</style></head><body><main class="st-doc">
+<fieldset class="tema" aria-label="Tema"><label><input type="radio" name="t" checked> Sistema</label><label><input type="radio" name="t" id="t-claro"> Claro</label><label><input type="radio" name="t" id="t-escuro"> Escuro</label></fieldset>
+<p class="st-eyebrow">SPEC · LILICA · REMÉDIOS</p><h1 class="st-title">Parar de usar um <em class="st-accent">remédio</em></h1>
+<div class="st-tldr"><div class="st-tldr-label">Resumo</div><p>Qualquer pessoa da equipe para um remédio, com motivo. A dose sai da tela Hoje e dos avisos na mesma hora, e a equipe recebe um push. Por 24 horas, um toque desfaz. Depois, o remédio volta com dose nova. Nada é apagado, e a dose dada sem internet continua entrando.</p></div>
+<h2><span class="st-section-num">01</span> Problema</h2>
+<p>Remédio que parou, ou que foi cadastrado errado, não tem como sair da lista. A dose dele continua na tela Hoje, com lembrete e aviso de atraso. A reposição também continua, e a família pode comprar o que não usa mais.</p>
+<p>Parar por engano é o risco contrário. A pessoa idosa fica sem o remédio, e o app fica em silêncio. A solução precisa resolver os dois.</p>
+<h2><span class="st-section-num">02</span> Escopo</h2>
+<div class="rola"><table><thead><tr><th>Entra</th><th>Não entra</th></tr></thead><tbody><tr><td>Parar um remédio, com motivo, autor e hora</td><td>Pausa com data de volta marcada</td></tr><tr><td>Desfazer em até 24 horas</td><td>Parar vários remédios de uma vez</td></tr><tr><td>Voltar a usar com dose nova, a qualquer tempo</td><td>Juntar dois cadastros do mesmo remédio</td></tr><tr><td>Dose sem internet que chega depois da parada</td><td>Parar sem internet</td></tr><tr><td>App já instalado continua funcionando</td><td>Apagar o cadastro de um remédio</td></tr></tbody></table></div>
+<h2><span class="st-section-num">03</span> Solução</h2>
+<p>Parar encerra a dose na hora, para toda a equipe. O remédio sai da lista em uso e vai para o grupo “Parados”. Nada é apagado.</p>
+<svg class="st-diagram" viewBox="0 0 860 300" role="img" aria-label="Remédio em uso vai para parado. Em até 24 horas, desfazer traz a mesma dose. A qualquer tempo, a dose nova traz o remédio de volta. A dose da fila entra nos dois casos."><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="var(--st-ink-muted)"/></marker></defs>
+<rect class="cx" x="10" y="110" width="190" height="66" rx="10"/><text class="tt" x="26" y="139">Em uso</text><text class="ts" x="26" y="159">dose e lembrete ativos</text>
+<rect class="ca" x="370" y="110" width="190" height="66" rx="10"/><text class="tt" x="386" y="139">Parado</text><text class="ts" x="386" y="159">sem dose, sem aviso</text>
+<path class="ln" d="M200 143 L370 143" marker-end="url(#a)"/><text class="ts" x="222" y="134">parar, com motivo</text>
+<path class="ln" d="M430 110 L430 50 L105 50 L105 110" marker-end="url(#a)"/><text class="ts" x="150" y="40">desfazer, até 24 h: a mesma dose</text>
+<path class="ln" d="M430 176 L430 240 L105 240 L105 176" marker-end="url(#a)"/><text class="ts" x="150" y="260">voltar a usar, sempre: dose nova</text>
+<rect class="cx" x="660" y="110" width="190" height="66" rx="10"/><text class="tt" x="676" y="139">Dose da fila</text><text class="ts" x="676" y="159">grava, baixa e avisa</text>
+<path class="ln" d="M660 143 L560 143" marker-end="url(#a)"/></svg>
+<h3>O que acontece com cada item</h3><div class="rola"><table><thead><tr><th>Item</th><th>Depois da parada</th></tr></thead><tbody><tr><td>Dose de hoje sem registro</td><td>Sai da lista e dos avisos</td></tr><tr><td>Dose de dia anterior sem registro</td><td>Sai da lista e dos avisos também. Uma dose das 23h não pode ser cobrada depois de parar à 0h10</td></tr><tr><td>Dose vencida de hoje ou de ontem</td><td>A ficha mostra em “Ficou sem registro antes da parada”, com o botão “Registrar”</td></tr><tr><td>Dose já registrada, de qualquer dia</td><td>Continua na lista e no histórico</td></tr><tr><td>Lembrete já enviado</td><td>Não volta atrás. O toque abre a tela Hoje, sem a dose</td></tr><tr><td>Reposição em curso</td><td>Fica dispensada</td></tr><tr><td>Frasco aberto</td><td>Continua aberto, sem aviso de vencimento</td></tr><tr><td>Conflito sem resposta</td><td>Continua aberto. A resposta e a baixa no estoque funcionam como hoje</td></tr><tr><td>Saldo que sobrou</td><td>Continua igual. Entrada, contagem e abertura continuam aceitas</td></tr></tbody></table></div>
+<p>A regra da lista olha a parada do remédio, e não só a prescrição. Toda prescrição criada até a hora da parada deixa de ser cobrada, mesmo a que já tinha sido trocada antes. A dose só volta à lista se a parada for desfeita.</p>
+<p>A parada encerra só as prescrições ainda ativas ou futuras, inclusive a que começa amanhã. A já encerrada por uma troca fica como está. Prescrição nova ou alterada em remédio parado é recusada com <code>409 remedio_parado</code>. A correção de nome e dados continua aceita.</p>
+<h3>Desfazer, até 24 horas</h3><p>A mesma dose volta a valer, com os mesmos horários. Desfazer reabre só o que aquela parada encerrou, então a prescrição trocada antes dela continua encerrada. O pedido leva o id da parada, então uma tela velha não reabre uma dose já trocada. Se o remédio já voltou com dose nova, o servidor recusa com <code>409 remedio_em_uso</code>. Depois de 24 horas, ele recusa com <code>409 prazo_encerrado</code>, e a tela oferece a dose nova.</p>
+<p>A dose com horário dentro da parada volta como “conferir antes”. A tela diz: “O remédio estava parado neste horário. Confira antes de dar.” Isso evita três doses atrasadas de uma vez. A dose vencida antes da parada volta como atrasada, com os avisos de hoje.</p>
+<p>Quem parou às 7h55 e desfez às 8h05 não pode deixar a dose das 8h sem aviso. Se 15 minutos depois da volta ainda faltar registro, a equipe toda recebe o push <code>conferir_parada</code>. Ele pede para conferir e não manda dar. É um push por parada, mesmo com várias doses, no lugar dos avisos de lembrete e de atraso delas.</p>
+<p>Só a dose com horário dentro da parada desfeita troca de aviso. Se alguém registra essa dose e depois anula o registro, ela volta ao aviso de atraso comum, uma vez por anulação, como hoje.</p>
+<p>O push tem tipo e chave próprios. O aviso de atraso usa uma chave por horário, então outro remédio das 8h já avisado o calaria. A busca começa no dia da parada, para a virada do dia não esconder a dose. A ficha em uso mostra essas doses até alguém registrar.</p>
+<h3>Voltar a usar, a qualquer tempo</h3><p>A volta e a dose nova são gravadas juntas. Se a pessoa desiste no meio, o remédio continua parado. A tela mostra a dose de antes só para leitura, porque o app não sugere dose.</p>
+<p>As doses antigas sem registro não voltam a ser cobradas. A ficha ainda permite registrar as de hoje e de ontem, contadas da parada. A dose nova vale desde hoje, só com os horários que ainda não passaram. O servidor já faz assim no cadastro de prescrição. Com a das 8h dada, parada às 10h e volta às 11h, só a das 20h aparece.</p>
+<p>Falta um caso: a dose do meio-dia dada adiantada, antes da parada. A nova do meio-dia apareceria como pendente. Por isso, dose antiga já dada com horário igual ou posterior à volta põe as pendentes do dia em “conferir antes”. Essas mantêm o lembrete e o aviso de atraso comuns.</p>
+<h3>Pedidos ao mesmo tempo</h3><p>Parar, desfazer, voltar e cadastrar dose travam o remédio antes de ler. O envio repetido é conferido primeiro, e só depois a parada.</p>
+<div class="rola"><table><thead><tr><th>Caso</th><th>Resposta</th></tr></thead><tbody><tr><td>Duas voltas ao mesmo tempo, ou volta e desfazer</td><td>A primeira grava. A outra, com outro id de prescrição, recebe <code>409 remedio_em_uso</code>, e nada se altera</td></tr><tr><td>O mesmo envio, depois de perder a resposta</td><td>200 com a prescrição já gravada, sem segunda volta, histórico ou push</td></tr><tr><td>O mesmo id de prescrição, de outra pessoa ou outro remédio</td><td><code>409 id_em_uso</code>, como hoje</td></tr><tr><td>Prescrição nova chega antes da parada</td><td>A prescrição grava, e a parada a encerra junto com as outras</td></tr><tr><td>Prescrição nova chega depois da parada, sem o id dela</td><td><code>409 remedio_parado</code></td></tr><tr><td>O id de uma parada de outro remédio ou paciente</td><td><code>404 nao_encontrado</code></td></tr></tbody></table></div>
+<h3>Nas duas voltas</h3><ul><li>O saldo volta a contar, e o servidor avalia a reposição de novo. A compra dispensada não reabre. Se faltar remédio, nasce outra.</li><li>Se já existe outro remédio em uso com o mesmo nome, o servidor recusa com <code>409 nome_repetido</code>. A pessoa pode confirmar e seguir.</li><li>A equipe toda recebe um push, menos quem fez.</li></ul>
+<h3>Dose que chega depois da parada</h3><p>A cuidadora pode ter dado a dose sem internet. O relato dela nunca é recusado por causa da parada, até o último dia previsto da prescrição.</p>
+<div class="rola"><table><thead><tr><th>Envio</th><th>O que o servidor faz</th></tr></thead><tbody><tr><td>Da fila, com hora anterior à parada</td><td>Grava e baixa o estoque, mesmo depois que o remédio voltou</td></tr><tr><td>Da fila, com hora igual ou posterior</td><td>Grava, baixa, marca “Fora do limite da receita” e avisa o responsável e o plantão</td></tr><tr><td>Na hora, com hora anterior</td><td>Grava e baixa, sem pergunta</td></tr><tr><td>Na hora, dose dada, com hora igual ou posterior</td><td>Pergunta com <code>409 fora_do_limite</code>. O texto é “Este remédio parou de ser usado às 10h05, por Ana.” Confirmada, grava, baixa, marca e avisa</td></tr><tr><td>Recusada ou não dada</td><td>Grava, sem pergunta</td></tr></tbody></table></div>
+<p>Se a dose da fila chega depois da volta com dose nova, vale a regra atual. As doses pendentes do dia ficam em “conferir antes”.</p>
+<h3>Quem pode, motivo e avisos</h3><p>O responsável e as cuidadoras podem parar e voltar. O motivo é obrigatório para parar. A alteração de prescrição já funciona assim. Ela aceita a cuidadora, pede motivo e avisa o responsável.</p>
+<p>O push vai para todos os membros ativos, menos quem fez, e substitui o aviso comum de alteração. Ele não leva nome de remédio nem de pessoa.</p>
+<div class="rola"><table><thead><tr><th>Tipo</th><th>Título</th><th>Texto</th></tr></thead><tbody><tr><td><code>remedio_parado</code></td><td>Remédio parado</td><td>Um remédio parou de ser usado. Confira no app antes da próxima dose.</td></tr><tr><td><code>remedio_voltou</code></td><td>Remédio de volta</td><td>Um remédio voltou a ser usado. Confira no app antes da próxima dose.</td></tr><tr><td><code>conferir_parada</code></td><td>Conferir uma dose</td><td>Um remédio voltou a ser usado e há dose sem registro. Confira no app se alguém já deu.</td></tr></tbody></table></div>
+<h3>Cadastro errado</h3><p>O cadastro errado também só para, com o motivo “Foi cadastrado errado”. Apagar não é possível sem quebrar uma regra. O cadastro já grava uma linha no histórico de alterações, e o histórico só aceita inserção.</p>
+<p>Quem cadastra um nome igual ao de um remédio parado vê antes: “Este remédio está parado.” Os botões são “Voltar a usar” e “Cadastrar outro”.</p>
+<h2><span class="st-section-num">04</span> Componentes</h2>
+<h3>Banco</h3><p>A migração <code>00005</code> cria uma tabela e uma coluna que aceita nulo. Nenhuma linha existente se altera. O remédio está parado quando tem uma parada sem volta. O texto abaixo foi executado no PostgreSQL de teste.</p>
+<pre><code>CREATE TABLE paradas (
+  id          uuid PRIMARY KEY,
+  paciente_id uuid NOT NULL REFERENCES pacientes (id),
+  remedio_id  uuid NOT NULL,
+  autor_id    uuid NOT NULL REFERENCES usuarios (id),
+  motivo      text NOT NULL CONSTRAINT paradas_motivo_preenchido CHECK (btrim(motivo) &lt;&gt; &#x27;&#x27;),
+  parado_em   timestamptz NOT NULL,
+  voltou_em   timestamptz,
+  voltou_por  uuid REFERENCES usuarios (id),
+  desfeita    boolean NOT NULL DEFAULT false,
+  CONSTRAINT paradas_chave_do_remedio UNIQUE (paciente_id, remedio_id, id),
+  CONSTRAINT paradas_remedio_do_paciente
+    FOREIGN KEY (paciente_id, remedio_id) REFERENCES remedios (paciente_id, id),
+  CONSTRAINT paradas_volta_completa
+    CHECK (num_nonnulls(voltou_em, voltou_por) IN (0, 2) AND voltou_em &gt; parado_em),
+  CONSTRAINT paradas_desfeita_exige_volta CHECK (NOT desfeita OR voltou_em IS NOT NULL)
+);
+CREATE UNIQUE INDEX paradas_uma_aberta ON paradas (remedio_id) WHERE voltou_em IS NULL;
+
+ALTER TABLE prescricoes
+  ADD COLUMN parada_id uuid,
+  ADD CONSTRAINT prescricoes_parada_do_remedio
+    FOREIGN KEY (paciente_id, remedio_id, parada_id) REFERENCES paradas (paciente_id, remedio_id, id),
+  ADD CONSTRAINT prescricoes_parada_encerra CHECK (parada_id IS NULL OR encerrada_em IS NOT NULL);</code></pre><p>A tabela <code>paradas</code> entra na lista <code>tabelas</code> de <code>backend/internal/dados/dados.go</code>. Assim, a exportação e a exclusão dos dados da família a alcançam. A coluna <code>parada_id</code> guarda o que o desfazer reabre. A linha dela se altera uma vez, na volta. A trilha que só aceita inserção continua em <code>alteracoes</code>.</p>
+<h3>Rotas</h3><p><code>P</code> é o prefixo do paciente, <code>/api/pacientes/{paciente}</code>.</p>
+<div class="rola"><table><thead><tr><th>Rota</th><th>Entrada</th><th>O que faz numa transação</th></tr></thead><tbody><tr><td><code>POST P/remedios/{remedio}/paradas</code></td><td><code>id</code>, <code>motivo</code></td><td>Trava o remédio e grava a parada. Encerra as doses com <code>encerrada_em</code> e <code>parada_id</code>. Grava o histórico, avalia a reposição e enfileira o push</td></tr><tr><td><code>POST P/remedios/{remedio}/paradas/{parada}/desfazer</code></td><td><code>confirma_nome</code></td><td>Confere a parada depois da trava. Grava a volta com <code>desfeita</code> e limpa os dois campos das doses dela</td></tr><tr><td><code>POST P/remedios/{remedio}/prescricoes</code>, já existe</td><td>ganha <code>parada</code> e <code>confirma_nome</code></td><td>Trava o remédio, confere o envio repetido e exige a parada aberta. Grava a volta e a dose nova juntas</td></tr><tr><td><code>GET P/remedios</code>, já existe</td><td></td><td>Mantém <code>itens</code> só com os em uso e ganha <code>parados</code></td></tr><tr><td>Ficha do remédio, já existe</td><td></td><td>Ganha <code>parada</code>: nula, ou com autor, hora, motivo, prazo para desfazer e doses que ela encerrou. Ganha também <code>sem_registro</code></td></tr></tbody></table></div>
+<p>Repetir o mesmo envio devolve a ficha atual, sem segunda linha no histórico e sem segundo push. Dois celulares parando juntos geram uma parada só, porque o segundo encontra o remédio já parado.</p>
+<h3>Código alterado</h3><div class="rola"><table><thead><tr><th>Peça</th><th>Alteração</th></tr></thead><tbody><tr><td><code>backend/internal/dose/antiga.go</code></td><td>A dose encerrada por parada passa a valer pela fila. Hoje ela recebe 422</td></tr><tr><td><code>backend/internal/dose/dia.go</code></td><td>Tira da lista a dose sem registro de prescrição criada até uma parada não desfeita do remédio. Põe em “conferir antes” a que caiu numa parada desfeita e a do caso adiantado</td></tr><tr><td><code>backend/internal/agendador</code></td><td>Ganha o push <code>conferir_parada</code>. Tira dos avisos de lembrete e de atraso só a dose com horário dentro de parada desfeita e sem registro anulado</td></tr><tr><td><code>backend/internal/remedio</code>, <code>prescricao</code>, <code>reposicao</code>, <code>push</code></td><td>Rotas novas, recusa em remédio parado, três tipos de push</td></tr><tr><td><code>app/src/telas</code></td><td>Tela de parar, ficha parada, grupo “Parados”, aviso na tela Hoje e no cadastro</td></tr></tbody></table></div>
+<h3>App já instalado</h3><ul><li>Ele ignora os campos novos. O remédio parado sai da lista e da tela Hoje, porque o servidor já não o envia nesses dois lugares.</li><li>Ele conhece a pergunta <code>fora_do_limite</code> e mostra na tela o texto do servidor. Um teste com o código atual do app confirmou o texto e o reenvio.</li><li>O push novo chega com o texto completo, e o toque abre a tela Hoje.</li><li>O histórico mostra “Outro dado alterado”, com autor, hora e motivo.</li><li>Ele não tem o botão de parar nem o de voltar. Quem usa a versão antiga pede a outra pessoa, ou atualiza.</li></ul>
+<h3>Publicação em duas etapas</h3><ol><li>Migração, servidor com todas as regras e app com tudo que lê ou encerra uma parada. Entram a ficha parada, “Desfazer”, “Voltar a usar”, o grupo “Parados” e a linha na tela Hoje. Nada para ainda.</li><li>Só a rota e a tela de parar, com a linha na ficha. Ela sai depois que os testes da etapa 1 passam com uma parada gravada direto no banco de teste.</li></ol><h3>Ordem de entrega</h3><ol><li><strong>Contrato.</strong> É a primeira task: <code>docs/api/openapi.yaml</code>, <code>app/src/api/tipos.ts</code> e <code>app/simulado</code>. Ela já descreve e simula as duas etapas, porque as telas partem dela em paralelo com o servidor.</li><li><strong>Servidor da etapa 1.</strong> Banco, regras de dose, desfazer, voltar, avisos, exportação e exclusão. Sem a rota de parar. Os testes gravam a parada direto no banco.</li><li><strong>Telas da etapa 1.</strong> Outra sessão executa, com arquivos só de <code>app/src</code> e o <code>sancho-telas.json</code>.</li><li><strong>Etapa 2.</strong> A rota de parar num commit próprio, por último, e depois a tela de parar. A etapa 1 sai antes, sem esses dois commits.</li></ol>
+<p>Os critérios RF-66 e RF-67 têm teste próprio. O revisor confere os dois pelo nome, porque o consenso não os julgou.</p>
+<h3>Caminho de volta</h3><p>O comando de volta retorna uma versão. Da etapa 2 ele cai na etapa 1, que aceita a dose da fila e mantém o remédio parado sem dose. O site da etapa 1 também desfaz e volta, então o prazo de 24 horas não corre sem tela.</p>
+<p>O APK novo continua no celular e ainda mostra “Parar de usar”. Sem a rota, o servidor responde 404. A tela diz “Não foi possível parar agora. O remédio continua em uso.”</p>
+<p>A versão de antes da etapa 1 também sobe com o banco novo. Isso foi testado. Ela não cobra a dose de hoje do remédio parado, mas recusa a dose da fila dele. Voltar tanto assim exige uma ação manual.</p>
+<p>Se isso acontecer, alguém pode cadastrar dose num remédio parado. Antes de subir de novo, o comando abaixo registra a volta, com o autor da dose. Executar duas vezes não repete o histórico.</p>
+<pre><code>WITH volta AS (
+  SELECT DISTINCT ON (d.id) d.id, p.autor_id, p.criada_em
+  FROM paradas d
+  JOIN pacientes c ON c.id = d.paciente_id
+  JOIN prescricoes p ON p.paciente_id = d.paciente_id AND p.remedio_id = d.remedio_id
+  WHERE d.voltou_em IS NULL AND p.encerrada_em IS NULL AND p.criada_em &gt; d.parado_em
+    AND (p.fim IS NULL OR p.fim &gt;= (now() AT TIME ZONE c.fuso)::date)
+  ORDER BY d.id, p.criada_em
+), fechada AS (
+  UPDATE paradas d SET voltou_em = v.criada_em, voltou_por = v.autor_id
+  FROM volta v WHERE d.id = v.id
+  RETURNING d.*
+)
+INSERT INTO alteracoes (paciente_id, remedio_id, autor_id, motivo, item_tipo, item_id, valor_antigo, valor_novo)
+SELECT paciente_id, remedio_id, voltou_por, &#x27;voltou a ser usado&#x27;, &#x27;remedio&#x27;, remedio_id,
+       jsonb_build_object(&#x27;parado_em&#x27;, parado_em), jsonb_build_object(&#x27;parado_em&#x27;, NULL)
+FROM fechada;</code></pre><p>A tabela e a coluna podem ficar no banco. Para removê-las, perde-se a lista de paradas, e o histórico continua:</p>
+<pre><code>ALTER TABLE prescricoes DROP COLUMN parada_id;
+DROP TABLE paradas;</code></pre><h2><span class="st-section-num">05</span> Riscos</h2>
+<div class="rola"><table><thead><tr><th>Risco</th><th>Resposta</th></tr></thead><tbody><tr><td>Remédio parado por engano</td><td>Tela própria com o nome no botão, motivo obrigatório, push para a equipe, aviso na tela Hoje por 24 horas e desfazer</td></tr><tr><td>Celular sem internet ainda mostra a dose</td><td>O app não tem como saber. No registro, o servidor marca a dose e avisa</td></tr><tr><td>Ninguém vê o push da parada</td><td>A tela Hoje mostra por 24 horas qual remédio parou, quem parou e a hora</td></tr><tr><td>O mesmo remédio com nome escrito de outro jeito</td><td>A checagem de nome não pega. A equipe pode ver duas doses e precisa parar uma</td></tr><tr><td>Dose vencida some da lista sem registro</td><td>A tela de parar mostra a dose e oferece “Registrar antes”. A ficha a guarda depois</td></tr><tr><td>O resumo do dia não conta a dose que a parada tirou</td><td>Ele conta o que a tela Hoje mostra. A ficha continua dizendo o que ficou sem registro</td></tr><tr><td>A compra dispensada perde quem a tinha assumido</td><td>A tela de parar avisa que há compra em curso. A reposição nova começa sem dono</td></tr></tbody></table></div>
+<h2><span class="st-section-num">06</span> Decisões</h2>
+<div class="rola"><table><thead><tr><th>Decisão</th><th>Alternativa recusada</th><th>Motivo</th></tr></thead><tbody><tr><td>Encerrar a dose com o campo que já existe</td><td>Situação “ativo” no remédio</td><td>Lembrete, previsão e reposição já respeitam <code>encerrada_em</code>. Até a versão anterior do servidor respeita</td></tr><tr><td>Tabela <code>paradas</code></td><td>Colunas em <code>remedios</code></td><td>Uma segunda parada apagaria a primeira, e a tela velha desfaria a parada errada</td></tr><tr><td>Só parar, nunca apagar</td><td>Apagar o cadastro sem registro</td><td>O cadastro já está no histórico, que só aceita inserção</td></tr><tr><td>Desfazer e voltar são ações separadas</td><td>Uma rota que escolhe pelo relógio</td><td>A tela poderia prometer a dose de volta e devolver o remédio sem dose</td></tr><tr><td>Volta e dose nova numa transação</td><td>Voltar primeiro e cadastrar depois</td><td>O remédio ficaria em uso sem dose, e ninguém perceberia</td></tr><tr><td>Um push próprio depois do desfazer</td><td>Reusar o aviso de atraso</td><td>O texto “Dose atrasada” leva a dar a dose, e a chave por horário pode calar o aviso</td></tr><tr><td>Reusar a pergunta <code>fora_do_limite</code></td><td><code>conferir_antes</code> ou código novo</td><td>O app instalado mostra o texto do servidor só nessa pergunta</td></tr><tr><td>A dose diz por que pede conferência, no campo <code>conferir_por</code>. Decidido no contrato, depois da aprovação</td><td>Só <code>conferir_antes</code>, sem o motivo</td><td>A tela precisa separar a dose do intervalo parado da dose de antes da troca. O campo é opcional, e o app instalado ignora e mantém a frase atual</td></tr><tr><td>Parar exige internet</td><td>Guardar a parada na fila</td><td>Uma parada atrasada poderia encerrar uma dose cadastrada depois dela</td></tr></tbody></table></div>
+<h3>Caminhos às cegas</h3><p>Três caminhos vieram de um processo que não conhecia esta solução.</p>
+<div class="rola"><table><thead><tr><th>Caminho</th><th>Resultado</th></tr></thead><tbody><tr><td>Encerrar a prescrição</td><td>Aproveitado. É a base desta spec. O desfazer reabre a mesma dose, em vez de criar outra</td></tr><tr><td>Diário de paradas e voltas como única fonte</td><td>Descartado. A versão anterior do servidor não leria o diário e voltaria a cobrar a dose</td></tr><tr><td>Receita vigente com versões</td><td>Descartado. Exige carga dos dados atuais e tradução para o app instalado</td></tr></tbody></table></div>
+<h3>O que o humano decidiu</h3><div class="st-callout st-callout--olive"><div class="st-callout-label">Spec aprovada em 2026-12-30</div><ol><li><strong>Quem pode parar.</strong> O responsável e as cuidadoras.</li><li><strong>Prazo do desfazer.</strong> 24 horas.</li></ol><p>O humano aprovou a versão <code>623491b</code>. A sessão que coordena as frentes trouxe a resposta.</p></div><h2><span class="st-section-num">07</span> Consenso</h2>
+<p>Foram duas rodadas, com dez objeções. O geth deu nove por resolvidas e manteve a segunda. Ele também achou quatro defeitos na correção. Os cinco pontos foram corrigidos depois do veredito, e o geth não julgou essas correções.</p>
+<div class="rola"><table><thead><tr><th>Ponto</th><th>Defeito</th><th>Correção</th></tr></thead><tbody><tr><td>Objeção 2, P0, mantida</td><td>A dose de ontem às 8h continuava cobrada depois da parada</td><td>Toda dose sem registro sai da lista e dos avisos, de qualquer dia. É o critério literal do geth</td></tr><tr><td>Novo 1, P0</td><td>Desfazer numa tela velha deixava duas doses ativas</td><td>O desfazer leva o id da parada e exige que ela esteja aberta</td></tr><tr><td>Novo 2, P0</td><td>Na volta com dose nova, a dose antiga reaparecia como atrasada</td><td>Uma parada não desfeita tira a dose da lista. A regra final é a do ponto 1 da rodada final</td></tr><tr><td>Novo 3, P1</td><td>A segunda parada apagava o intervalo da primeira</td><td>Cada parada é uma linha</td></tr><tr><td>Novo 4, P2</td><td>O comando de reparo não deixava histórico</td><td>O comando grava a volta no histórico, com autor</td></tr></tbody></table></div>
+<h3>Rodada final, sobre a versão corrigida</h3><p>Outro geth leu a spec já corrigida e achou cinco pontos. Cada um foi conferido no código antes da resposta.</p>
+<div class="rola"><table><thead><tr><th>Ponto</th><th>O que o código mostrou</th><th>Resposta</th><th>Veredito</th></tr></thead><tbody><tr><td>1, P0. Prescrição trocada antes da parada</td><td>O defeito existe. Um teste mostrou a dose de ontem da antiga como atrasada (<code>backend/internal/agenda/agenda.go:50</code>)</td><td>A lista olha a parada do remédio. Desfazer reabre só o que ela encerrou</td><td>Resolvido</td></tr><tr><td>2, P0. Dose sem aviso depois do desfazer</td><td>O defeito era desta spec. O aviso atual, por horário, também poderia calar (<code>backend/internal/agendador/doses.go:89</code>)</td><td>Push próprio, 15 minutos depois da volta</td><td>Resolvido</td></tr><tr><td>3, P1. Volta concorrente</td><td>A trava e o reenvio já existem (<code>backend/internal/prescricao/prescricao.go:139-144</code>), com teste. Faltava a regra da parada</td><td>Tabela “Pedidos ao mesmo tempo”</td><td>Resolvido</td></tr><tr><td>4, P1. Volta da etapa 2 para a 1</td><td>O defeito existe</td><td>A etapa 1 leva todas as telas que encerram a parada</td><td>Resolvido</td></tr><tr><td>5, P1. Volta no mesmo dia</td><td>O código já resolve o caso (<code>backend/internal/prescricao/prescricao.go:153</code> e <code>162-176</code>), com teste. Um teste achou outro caso, o da dose adiantada</td><td>O caso citado vira critério. O da dose adiantada vira “conferir antes”</td><td>Resolvido</td></tr></tbody></table></div>
+<p>O geth final resolveu os cinco pontos, sem manter nenhum. Ele achou três defeitos criados pelas correções. Os três foram corrigidos depois do veredito, e ninguém julgou essas correções.</p>
+<div class="rola"><table><thead><tr><th>Defeito</th><th>Correção</th></tr></thead><tbody><tr><td>A, P1. A dose adiantada podia tirar o aviso das outras doses do dia</td><td>Só a dose dentro da parada desfeita troca de aviso</td></tr><tr><td>B, P1. Registro anulado depois do push deixava a dose sem aviso</td><td>A anulação devolve a dose ao aviso de atraso comum</td></tr><tr><td>C, P2. A linha “Novo 2” citava o mecanismo antigo</td><td>A linha aponta para a regra final</td></tr></tbody></table></div>
+<p>A evidência está em <code>docs/geth/2026-12-30-parar-de-usar/</code>.</p>
+<h2><span class="st-section-num">08</span> Contrato de tela</h2>
+<div class="rola"><table><thead><tr><th>Tela</th><th>Papel e tarefa</th><th>Ação principal</th><th>Sem rolar</th><th>Estados</th></tr></thead><tbody><tr><td>Ficha em uso</td><td>Todos: consultar. “Parar de usar” é uma linha depois de “Dados do remédio”</td><td>A atual da ficha</td><td>O que já aparece hoje. “Parar de usar” fica fora</td><td>Os atuais, e dose sem registro depois do desfazer</td></tr><tr><td>Parar de usar</td><td>Todos: conferir e parar</td><td>“Parar Losartana 50 mg”, com o nome do remédio</td><td>Nome do remédio e doses que deixam de ser cobradas</td><td>Carregando, dose vencida com “Registrar antes”, compra em curso, sem internet, erro, nome longo</td></tr><tr><td>Ficha parada</td><td>Todos: entender e trazer de volta</td><td>“Desfazer” até 24 horas. Depois, “Voltar a usar”</td><td>Quem parou, quando, por quê e a dose que volta</td><td>Dentro do prazo, prazo encerrado, nome repetido, dose sem registro</td></tr><tr><td>Voltar a usar</td><td>Todos: cadastrar a dose nova</td><td>“Voltar a usar”, no formulário de dose e horários</td><td>Nome do remédio e dose de antes, só para leitura</td><td>Erro, remédio já em uso, nome repetido</td></tr><tr><td>Remédios</td><td>Todos: consultar</td><td>A atual da lista</td><td>Remédios em uso. “Parados” fica recolhido no fim, com a quantidade</td><td>Nenhum em uso, muitos parados</td></tr><tr><td>Hoje</td><td>Todos: registrar dose</td><td>A atual da tela</td><td>Linha com remédio parado, autor e hora, por 24 horas, com link para a ficha</td><td>Um parado, vários parados</td></tr></tbody></table></div>
+<p>O motivo oferece quatro opções: “O médico mandou parar”, “O tratamento acabou”, “Foi cadastrado errado” e “Outro motivo”, com texto. Sem internet, a tela avisa, não envia e não guarda na fila. No celular, cada tela usa uma coluna, com o botão principal por último.</p>
+<h2><span class="st-section-num">09</span> Fontes</h2>
+<p>nenhuma. A spec da v1 já registra que não existe documentação fora do código.</p>
+<h2><span class="st-section-num">10</span> Critérios de aceite</h2>
+<div class="rola"><table><thead><tr><th>Id</th><th>Critério</th></tr></thead><tbody><tr><td>RF-39</td><td>Parar um remédio tira as doses dele de Hoje e a reposição em curso fica dispensada. O saldo continua igual.</td></tr><tr><td>RF-40</td><td>Dose sem registro de remédio parado não aparece na lista nem gera aviso, de hoje ou de ontem. O caso das 23h com parada à 0h10 tem teste.</td></tr><tr><td>RF-41</td><td>A ficha parada mostra as doses vencidas de hoje e de ontem sem registro, e o registro com hora anterior à parada grava sem pergunta.</td></tr><tr><td>RF-42</td><td>Dose dada, enviada pela fila depois da parada, grava uma vez e baixa uma vez. Vale com o remédio parado, desfeito e de volta com dose nova.</td></tr><tr><td>RF-43</td><td>Dose dada na hora, com hora posterior à parada, recebe <code>409 fora_do_limite</code> com autor e hora. Confirmada, grava, marca e avisa.</td></tr><tr><td>RF-44</td><td>Desfazer em até 24 horas devolve a mesma dose e os mesmos horários. Com 24 horas e um segundo, devolve <code>409 prazo_encerrado</code> e nada se altera.</td></tr><tr><td>RF-45</td><td>Depois de desfazer, a dose com horário dentro de qualquer parada desfeita aparece como “conferir antes”, sem lembrete nem aviso de atraso comum, salvo depois de um registro anulado.</td></tr><tr><td>RF-46</td><td>Desfazer uma parada já encerrada pela volta com dose nova devolve <code>409 remedio_em_uso</code>, e só a dose nova fica ativa.</td></tr><tr><td>RF-47</td><td>Voltar com dose nova grava a volta e a dose juntas. Se a dose é inválida, o remédio continua parado.</td></tr><tr><td>RF-48</td><td>Prescrição nova ou alterada em remédio parado, sem o id da parada, devolve <code>409 remedio_parado</code>.</td></tr><tr><td>RF-49</td><td>Voltar com outro remédio de mesmo nome em uso devolve <code>409 nome_repetido</code>. Com a confirmação, grava.</td></tr><tr><td>RF-50</td><td>Conflito sem resposta de remédio parado pode ser respondido, e “foi dose a mais” baixa o estoque.</td></tr><tr><td>RF-51</td><td>Repetir o envio de parar ou de desfazer não cria segunda linha no histórico nem segundo push. Duas paradas ao mesmo tempo criam uma só.</td></tr><tr><td>RF-52</td><td>Parar sem motivo é recusado. Parada e volta ficam no histórico, com autor e hora.</td></tr><tr><td>RF-53</td><td>O push de parada e o de volta vão a todos os membros ativos, menos ao autor. O texto não leva nome de remédio nem de pessoa.</td></tr><tr><td>RF-54</td><td>A exportação traz as paradas, e a exclusão dos dados da família as remove.</td></tr><tr><td>RF-55</td><td>O app instalado lista só os remédios em uso e registra dose de remédio parado depois da pergunta.</td></tr><tr><td>RF-56</td><td>A tela de parar mostra o nome do remédio no botão, não envia sem motivo e não usa a fila sem internet.</td></tr><tr><td>RF-57</td><td>O servidor da versão anterior sobe com a migração <code>00005</code> aplicada.</td></tr><tr><td>RF-58</td><td>Trocar a prescrição A por B com “começar agora”, parar e desfazer deixa só B ativa. Durante a parada, nenhuma dose de A ou B sem registro aparece, nem a de ontem. O mesmo vale depois da volta com dose nova.</td></tr><tr><td>RF-59</td><td>Parar às 7h55 e desfazer às 8h05 gera <code>conferir_parada</code> às 8h20 para toda a equipe, se a dose das 8h segue sem registro. O push sai mesmo que outro remédio das 8h já tenha sido avisado, e uma vez só. Com o registro antes das 8h20, não sai.</td></tr><tr><td>RF-60</td><td>O push <code>conferir_parada</code> também sai quando a dose, o desfazer e o aviso caem em dias diferentes.</td></tr><tr><td>RF-61</td><td>Duas voltas concorrentes na mesma parada gravam uma prescrição ativa. A segunda recebe <code>409 remedio_em_uso</code>.</td></tr><tr><td>RF-62</td><td>Reenviar a volta com o mesmo id devolve 200 e a prescrição gravada, sem segunda linha no histórico nem segundo push.</td></tr><tr><td>RF-63</td><td>Prescrição nova concorrente com a parada termina encerrada por ela ou recusada com <code>409 remedio_parado</code>. O remédio parado nunca fica com dose ativa.</td></tr><tr><td>RF-64</td><td>Sem a rota de parar, o app da etapa 1 mostra uma parada gravada no banco, desfaz dentro do prazo e volta com dose nova.</td></tr><tr><td>RF-65</td><td>Dose das 8h dada, parada às 10h e volta às 11h com 8h e 20h: hoje mostra a das 8h dada e a das 20h pendente.</td></tr><tr><td>RF-66</td><td>Dose das 12h dada às 9h50, parada às 10h e volta às 11h com 12h: a nova das 12h aparece como “conferir antes”. Com 20h na dose nova, as duas recebem lembrete e aviso de atraso comuns.</td></tr><tr><td>RF-67</td><td>Dose de parada desfeita, registrada e anulada depois do <code>conferir_parada</code>, gera o aviso de atraso comum, uma vez por anulação.</td></tr></tbody></table></div>
+</main><footer class="st-footer"><span class="st-mono">2026-12-30</span></footer></body></html>

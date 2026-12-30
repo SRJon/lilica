@@ -216,9 +216,15 @@ func (q *Queries) RemedioLer(ctx context.Context, arg RemedioLerParams) (Remedio
 }
 
 const remedioListar = `-- name: RemedioListar :many
-SELECT id, paciente_id, nome, unidade, via, rendimento, validade_aberto_dias, exige_receita, prazo_aviso_dias, saldo_minimo_doses, criado_em FROM remedios WHERE paciente_id = $1 ORDER BY lower(nome), id
+SELECT id, paciente_id, nome, unidade, via, rendimento, validade_aberto_dias, exige_receita, prazo_aviso_dias, saldo_minimo_doses, criado_em FROM remedios m
+WHERE m.paciente_id = $1
+  AND NOT EXISTS (
+    SELECT 1 FROM paradas d
+    WHERE d.paciente_id = m.paciente_id AND d.remedio_id = m.id AND d.voltou_em IS NULL)
+ORDER BY lower(m.nome), m.id
 `
 
+// Só os em uso. Os parados vêm de `ParadasAbertas`.
 func (q *Queries) RemedioListar(ctx context.Context, pacienteID uuid.UUID) ([]Remedio, error) {
 	rows, err := q.db.Query(ctx, remedioListar, pacienteID)
 	if err != nil {
@@ -252,7 +258,7 @@ func (q *Queries) RemedioListar(ctx context.Context, pacienteID uuid.UUID) ([]Re
 }
 
 const remedioPrescricoes = `-- name: RemedioPrescricoes :many
-SELECT p.id, p.paciente_id, p.remedio_id, p.serie_id, p.tipo, p.quantidade, p.horarios, p.horarios_primeiro_dia, p.dias_semana, p.inicio, p.fim, p.encerrada_em, p.substituida_por, p.intervalo_minimo_min, p.maximo_dia, p.orientacao, p.referencia_dia, p.autor_id, p.criada_em, p.fim_previsto, u.nome AS autor_nome,
+SELECT p.id, p.paciente_id, p.remedio_id, p.serie_id, p.tipo, p.quantidade, p.horarios, p.horarios_primeiro_dia, p.dias_semana, p.inicio, p.fim, p.encerrada_em, p.substituida_por, p.intervalo_minimo_min, p.maximo_dia, p.orientacao, p.referencia_dia, p.autor_id, p.criada_em, p.fim_previsto, p.parada_id, u.nome AS autor_nome,
   EXISTS (SELECT 1 FROM prescricoes a WHERE a.serie_id = p.serie_id AND a.substituida_por = p.id) AS tem_anterior
 FROM prescricoes p
 JOIN usuarios u ON u.id = p.autor_id
@@ -307,6 +313,7 @@ func (q *Queries) RemedioPrescricoes(ctx context.Context, arg RemedioPrescricoes
 			&i.Prescricao.AutorID,
 			&i.Prescricao.CriadaEm,
 			&i.Prescricao.FimPrevisto,
+			&i.Prescricao.ParadaID,
 			&i.AutorNome,
 			&i.TemAnterior,
 		); err != nil {

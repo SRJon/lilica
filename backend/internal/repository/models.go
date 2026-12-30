@@ -107,6 +107,18 @@ type Paciente struct {
 	CriadoEm   time.Time  `json:"criado_em"`
 }
 
+type Parada struct {
+	ID         uuid.UUID  `json:"id"`
+	PacienteID uuid.UUID  `json:"paciente_id"`
+	RemedioID  uuid.UUID  `json:"remedio_id"`
+	AutorID    uuid.UUID  `json:"autor_id"`
+	Motivo     string     `json:"motivo"`
+	ParadoEm   time.Time  `json:"parado_em"`
+	VoltouEm   *time.Time `json:"voltou_em"`
+	VoltouPor  *uuid.UUID `json:"voltou_por"`
+	Desfeita   bool       `json:"desfeita"`
+}
+
 type Plantao struct {
 	ID          uuid.UUID  `json:"id"`
 	PacienteID  uuid.UUID  `json:"paciente_id"`
@@ -136,6 +148,7 @@ type Prescricao struct {
 	AutorID             uuid.UUID        `json:"autor_id"`
 	CriadaEm            time.Time        `json:"criada_em"`
 	FimPrevisto         *time.Time       `json:"fim_previsto"`
+	ParadaID            *uuid.UUID       `json:"parada_id"`
 }
 
 type Registro struct {

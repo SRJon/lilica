@@ -70,7 +70,23 @@ function remedio(nome: string, mais: object = {}) {
 }
 
 let itens: object[];
+let parados: object[] | undefined;
 let cliente: QueryClient;
+
+// Parado vem no mesmo GET, com a parada. `parado_em` é o instante em que parou.
+function parada(nome: string, parado_em: string, autor = 'Ana') {
+  return {
+    id: `rem-${nome}`,
+    nome,
+    parada: {
+      id: `par-${nome}`,
+      autor: { id: 'usr-1', nome: autor },
+      parado_em,
+      motivo: 'Efeito colateral',
+      desfazer_ate: '2026-12-31T13:05:00Z',
+    },
+  };
+}
 
 async function montar() {
   const tela = await rn.render(
@@ -87,9 +103,10 @@ const linhas = () => rn.screen.getAllByTestId('remedios-item').map((linha) => li
 
 beforeEach(() => {
   itens = [];
+  parados = undefined;
   // Efeito de tela já desmontada não pode voltar: o relógio dela seguraria o jest.
   mockFoco = undefined;
-  mockPedir.mockReset().mockImplementation(async () => ({ itens }));
+  mockPedir.mockReset().mockImplementation(async () => ({ itens, ...(parados ? { parados } : {}) }));
   mockReposicoes.mockReset().mockImplementation(async () => ({ itens: [] }));
   mockRoteador.push.mockReset();
   cliente = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
@@ -152,7 +169,7 @@ describe('Remedios', () => {
   it('saldo negativo: pede a contagem', async () => {
     itens = [remedio('Losartana', { saldo: '-3', dias_restantes: 0, baixo: true })];
     await montar();
-    expect(rn.screen.getByText('Saldo negativo de 3 comprimidos. Conte o estoque.')).toBeTruthy();
+    expect(rn.screen.getByText('Saldo negativo de 3 comprimidos. Conte o que tem.')).toBeTruthy();
   });
 
   it('nome longo: o nome quebra linha, sem reticências', async () => {
@@ -170,10 +187,10 @@ describe('Remedios', () => {
     expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/novo');
   });
 
-  it('ação principal: Dar entrada abre a escolha e leva ao estoque do remédio', async () => {
+  it('ação principal: Chegou remédio abre a escolha e leva ao estoque do remédio', async () => {
     itens = [remedio('Losartana'), remedio('Dipirona', { id: 'rem/2', dias_restantes: null, doses_restantes: 5 })];
     await montar();
-    expect(rn.screen.getByTestId('remedios-acao')).toHaveTextContent('Dar entrada');
+    expect(rn.screen.getByTestId('remedios-acao')).toHaveTextContent('Chegou remédio');
     await rn.fireEvent.press(rn.screen.getByTestId('remedios-acao'));
     expect(rn.screen.getByText('Qual remédio chegou?')).toBeTruthy();
     expect(mockRoteador.push).not.toHaveBeenCalled();
@@ -182,7 +199,7 @@ describe('Remedios', () => {
     expect(rn.screen.queryByText('Qual remédio chegou?')).toBeNull();
   });
 
-  it('Dar entrada: a busca ignora acento e maiúscula', async () => {
+  it('Chegou remédio: a busca ignora acento e maiúscula', async () => {
     itens = [remedio('Losartana'), remedio('Ácido fólico', { id: 'rem/2' })];
     await montar();
     await rn.fireEvent.press(rn.screen.getByTestId('remedios-acao'));
@@ -192,7 +209,7 @@ describe('Remedios', () => {
     expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/rem%2F2/estoque?modo=entrada');
   });
 
-  it('Dar entrada: nome que não existe oferece o cadastro', async () => {
+  it('Chegou remédio: nome que não existe oferece o cadastro', async () => {
     itens = [remedio('Losartana')];
     await montar();
     await rn.fireEvent.press(rn.screen.getByTestId('remedios-acao'));
@@ -275,5 +292,88 @@ describe('Remedios', () => {
     expect(linhas()).toHaveLength(1);
     expect(rn.screen.queryByTestId('remedios-reposicoes')).toBeNull();
     expect(rn.screen.queryByText('Não atualizamos agora')).toBeNull();
+  });
+
+  describe('Parados', () => {
+    // Relógio fixo: 30/12 às 12h em São Paulo. Sem ele, "hoje" mudaria a frase.
+    async function noRelogio(fazer: () => Promise<void>) {
+      jest.useFakeTimers({ now: new Date('2026-12-30T15:00:00Z') });
+      try {
+        await fazer();
+      } finally {
+        jest.useRealTimers();
+      }
+    }
+
+    const abrirParados = () => rn.fireEvent.press(rn.screen.getByRole('button', { name: /^Parados\./ }));
+
+    it('fechado por padrão, e as linhas dos parados ficam fora da tela', async () => {
+      itens = [remedio('Losartana')];
+      parados = [parada('Dipirona', '2026-12-30T13:05:00Z')];
+      await montar();
+      expect(rn.screen.getByTestId('remedios-parados')).toBeTruthy();
+      expect(rn.screen.queryByText('Dipirona')).toBeNull();
+      expect(linhas()).toHaveLength(1);
+    });
+
+    it('aberto, mostra quando e por quem; hoje e ontem', async () => {
+      await noRelogio(async () => {
+        itens = [remedio('Losartana')];
+        parados = [parada('Dipirona', '2026-12-30T13:05:00Z', 'Ana'), parada('Losartana antiga', '2026-12-29T13:05:00Z', 'Bruno')];
+        await montar();
+        await abrirParados();
+        expect(rn.screen.getByText('Parou de ser usado às 10h05, por Ana')).toBeTruthy();
+        expect(rn.screen.getByText('Parou de ser usado ontem, às 10h05, por Bruno')).toBeTruthy();
+        expect(rn.screen.getByRole('button', { name: 'Dipirona. Parou de ser usado às 10h05, por Ana' })).toBeTruthy();
+        expect(rn.screen.getByText('Dipirona').props.numberOfLines).toBeUndefined();
+      });
+    });
+
+    it('toque na linha do parado: abre a ficha do remédio', async () => {
+      itens = [remedio('Losartana')];
+      parados = [parada('Dipirona', '2026-12-30T13:05:00Z')];
+      await montar();
+      await abrirParados();
+      await rn.fireEvent.press(rn.screen.getByRole('button', { name: /^Dipirona\./ }));
+      expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/rem-Dipirona');
+    });
+
+    it.each([
+      [1, '1 remédio'],
+      [3, '3 remédios'],
+    ])('%i parado: o apoio diz "%s"', async (quantos, dito) => {
+      itens = [remedio('Losartana')];
+      parados = Array.from({ length: quantos }, (_, i) => parada(`Parado ${i}`, '2026-12-30T13:05:00Z'));
+      await montar();
+      expect(rn.screen.getByText(dito)).toBeTruthy();
+    });
+
+    it('sem o campo parados: o grupo não aparece', async () => {
+      itens = [remedio('Losartana')];
+      await montar();
+      expect(rn.screen.queryByTestId('remedios-parados')).toBeNull();
+    });
+
+    it('nenhum em uso, com um parado: o vazio fala de uso e o grupo aparece', async () => {
+      parados = [parada('Dipirona', '2026-12-30T13:05:00Z')];
+      await montar();
+      expect(rn.screen.getByText('Nenhum remédio em uso')).toBeTruthy();
+      expect(rn.screen.getByText('Os que pararam estão em Parados, logo abaixo.')).toBeTruthy();
+      expect(rn.screen.queryByText('Nenhum remédio cadastrado')).toBeNull();
+      expect(rn.screen.getByTestId('remedios-vazio')).toBeTruthy();
+      expect(rn.screen.getByTestId('remedios-acao')).toHaveTextContent('Cadastrar remédio');
+      expect(rn.screen.getByTestId('remedios-parados')).toBeTruthy();
+    });
+
+    it('parado fora da folha Chegou remédio', async () => {
+      itens = [remedio('Losartana')];
+      parados = [parada('Dipirona', '2026-12-30T13:05:00Z')];
+      await montar();
+      await abrirParados();
+      await rn.fireEvent.press(rn.screen.getByTestId('remedios-acao'));
+      await rn.fireEvent.changeText(rn.screen.getByTestId('entrada-busca'), 'Dipirona');
+      expect(rn.screen.getByText('Nenhum remédio com “Dipirona”.')).toBeTruthy();
+      expect(rn.screen.queryAllByTestId('entrada-item')).toHaveLength(0);
+    });
   });
 });

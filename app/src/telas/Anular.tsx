@@ -29,7 +29,7 @@ export function Anular({ registro, aoFechar, aoAnular, aoSair }: AnularProps) {
   // Com o envio em curso a folha não fecha: a pessoa ficaria sem saber o resultado.
   const [ocupado, setOcupado] = useState(false);
   return (
-    <Folha aberta={registro !== null} titulo="Anular registro" aoFechar={() => (ocupado ? undefined : aoFechar())} aoSair={aoSair}>
+    <Folha aberta={registro !== null} titulo="Marcar como errado" aoFechar={() => (ocupado ? undefined : aoFechar())} aoSair={aoSair}>
       {registro ? (
         <Formulario key={registro.id} registro={registro} ocupado={ocupado} aoOcupar={setOcupado} aoAnular={() => aoAnular(registro)} />
       ) : null}
@@ -67,7 +67,7 @@ function Formulario({ registro, ocupado, aoOcupar, aoAnular }: FormularioProps) 
     aoOcupar(true);
     try {
       await pedir('POST', `/api/pacientes/${paciente}/registros/${registro.id}/anular`, { motivo: motivo.trim() });
-      mostraRecado('Registro anulado');
+      mostraRecado('Registro marcado como errado');
       aoAnular();
     } catch (falha) {
       setErro({ geral: fraseDaFalha(falha, incerto.current) });
@@ -86,7 +86,7 @@ function Formulario({ registro, ocupado, aoOcupar, aoAnular }: FormularioProps) 
       <Texto papel="base" forte>{`${fatoDoRegistro(registro)}, às ${hora}`}</Texto>
       <Texto papel="base">
         {voltaAoEstoque(registro)
-          ? 'O registro continua na lista, riscado. A quantidade volta para o estoque.'
+          ? 'O registro continua na lista, riscado. A dose volta para o estoque.'
           : 'O registro continua na lista, riscado, com o motivo.'}
       </Texto>
       <Campo
@@ -99,7 +99,7 @@ function Formulario({ registro, ocupado, aoOcupar, aoAnular }: FormularioProps) 
         testID="anular-motivo"
       />
       <RegiaoViva urgente>{erro.geral ? <Aviso tipo="atraso" titulo={erro.geral} /> : null}</RegiaoViva>
-      <Botao tipo="cheio" rotulo="Anular registro" ocupado={ocupado} aoTocar={() => void anular()} testID="anular-acao" />
+      <Botao tipo="cheio" rotulo="Marcar como errado" ocupado={ocupado} aoTocar={() => void anular()} testID="anular-acao" />
     </View>
   );
 }
@@ -117,15 +117,15 @@ function erroDoMotivo(motivo: string): string | undefined {
 }
 
 function fraseDaFalha(falha: unknown, incerto: boolean): string {
-  if (falha instanceof SemRede) return 'Sem internet. Confira na lista se anulou antes de tentar de novo.';
+  if (falha instanceof SemRede) return 'Sem internet. Confira na lista se o registro ficou riscado antes de tentar de novo.';
   if (falha instanceof FalhaDaApi) {
-    if (falha.codigo === 'conflito_aberto') return 'Esta dose tem dois registros. Responda qual vale antes de anular.';
+    if (falha.codigo === 'conflito_aberto') return 'Esta dose tem dois registros. Responda qual vale antes de marcar.';
     if (falha.codigo === 'registro_ja_anulado') {
-      return incerto ? 'Este registro já está anulado. Pode ter sido a sua tentativa anterior.' : 'Este registro já foi anulado.';
+      return incerto ? 'Este registro já está marcado como errado. Pode ter sido a sua tentativa anterior.' : 'Este registro já foi marcado como errado.';
     }
-    if (falha.status === 403) return 'Você só pode anular os seus registros.';
+    if (falha.status === 403) return 'Você só pode marcar os seus registros.';
   }
-  return 'Não deu para anular. Tente de novo.';
+  return 'Não deu para marcar. Tente de novo.';
 }
 
 const estilo = StyleSheet.create({

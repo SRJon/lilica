@@ -83,8 +83,9 @@ async function cadastrarRemedio(pagina, nome, embalagem, prazo) {
   await pagina.goto('/remedios/novo');
   await pagina.getByLabel('Nome', { exact: true }).fill(nome);
   await escolher(pagina, /Unidade/, 'Comprimido');
-  await escolher(pagina, /Via/, 'Boca');
+  await escolher(pagina, /Como é dado/, 'Boca');
   await pagina.getByLabel(/^Quanto vem na embalagem/).fill(String(embalagem));
+  await pagina.getByRole('button', { name: /^Mais opções/ }).click();
   await pagina.getByLabel(/^Avisar a compra/).fill(String(prazo));
   await pagina.getByTestId('remedio-form-acao').click();
   await expect.poll(async () => (await remedioChamado(nome))?.nome).toBe(nome);
@@ -93,7 +94,7 @@ async function cadastrarRemedio(pagina, nome, embalagem, prazo) {
 
 async function comprar(pagina, remedio, embalagens) {
   await pagina.goto(`/remedios/${remedio.id}`);
-  await pagina.getByRole('button', { name: 'Dar entrada' }).click();
+  await pagina.getByRole('button', { name: 'Chegou remédio' }).click();
   await darEntrada(pagina, embalagens);
 }
 
@@ -255,6 +256,7 @@ test('dose e estoque: RF-05 e RF-06, a segunda confirmação vira conflito, com 
   await expect(celia.getByTestId('dose-acao')).toBeHidden();
   await marina.goto(`/remedios/${losartana.id}`);
   await expect(marina.getByTestId('remedio-ficha-conferir')).toContainText('o saldo passa a ser de 57 comprimidos');
+  await marina.getByRole('button', { name: /^Entradas e saídas/ }).click();
   // A dose tem hora sem segundos: a compra do mesmo minuto fica acima dela, com o saldo final.
   await expect(marina.getByTestId('movimento').first()).toContainText('Saldo: 58 comprimidos');
   await expect(marina.getByTestId('movimento').filter({ hasText: 'Dose a mais' })).toHaveCount(1);
@@ -319,14 +321,14 @@ test('almoco divergente: RF-24, dois relatos opostos têm marca na lista e no re
   for (const item of await divergentes.all()) await expect(item).toContainText(ambas);
 
   // Anular um dos relatos tira a marca dos dois lugares, e o anulado continua na lista.
-  await marina.getByRole('button', { name: /^Anular Almoço: comeu nada/ }).click();
+  await marina.getByRole('button', { name: /^Marcar como errado: Almoço: comeu nada/ }).click();
   await marina.getByTestId('anular-motivo').fill('Era o almoço de ontem');
   await marina.getByTestId('anular-acao').click();
   await expect(divergentes).toHaveCount(0);
   await expect(resumo.getByText(/relatos diferentes/)).toBeHidden();
   const anulado = marina.getByTestId('linha-do-tempo-item').filter({ hasText: 'Era o almoço de ontem' });
   await expect(anulado).toBeFocused();
-  await expect(marina.getByText(/^Anulado por Marina Valdoreste .*: Era o almoço de ontem$/)).toBeVisible();
+  await expect(marina.getByText(/^Marcado como errado por Marina Valdoreste .*: Era o almoço de ontem$/)).toBeVisible();
 });
 
 test('comecar agora: RF-19, a dose já dada não volta como pendente', async () => {
@@ -414,7 +416,7 @@ test('largura: RF-18, nenhuma tela rola na horizontal em 360 px', async () => {
   };
   const { id } = await remedioChamado('Losartana 50 mg');
   const doRemedio = ['', '/cadastro', '/prescricao?modo=nova', '/estoque?modo=entrada', '/estoque?modo=contagem'];
-  const ROTAS = ['/', '/linha-do-tempo', '/registrar', '/remedios', '/remedios/novo', '/reposicoes', '/equipe', '/equipe/paciente', '/termo']
+  const ROTAS = ['/', '/linha-do-tempo', '/registrar', '/remedios', '/remedios/novo', '/reposicoes', '/mais', '/equipe', '/equipe/paciente', '/termo']
     .concat(doRemedio.map((final) => `/remedios/${id}${final}`));
   for (const rota of ROTAS) await conferir(marina, rota);
   const visita = await abrir('visita', 360);

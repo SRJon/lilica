@@ -1,6 +1,6 @@
 // Dados fictícios do servidor simulado. Tudo sai de `agora` e do cenário, sem estado entre pedidos.
 
-export const CENARIOS = ['vazio', 'conflito', 'erro', 'fora'];
+export const CENARIOS = ['vazio', 'conflito', 'parado', 'desfeito', 'muitos-parados', 'erro', 'fora'];
 export const FUSO = 'America/Sao_Paulo';
 
 const MINUTO = 60_000;
@@ -37,6 +37,7 @@ const REMEDIO = {
   metoprolol: fixo('6'),
   colirio: fixo('7'),
   dimenidrinato: fixo('8'),
+  dimenidrinatoRepetido: fixo('a'),
 };
 
 const PRESCRICAO = Object.fromEntries(
@@ -92,7 +93,7 @@ function criarRelogio(agora) {
 
 // --- remédios e prescrições ---------------------------------------------------
 
-function criarRemedios() {
+function criarRemedios(cenario) {
   const base = {
     unidade: 'comprimido',
     via: 'oral',
@@ -177,6 +178,14 @@ function criarRemedios() {
       baixo: true,
     },
   ];
+  if (cenario === 'muitos-parados') {
+    const nomes = ['Sinvastatina 20 mg', 'Omeprazol 20 mg', 'Furosemida 40 mg', 'Amoxicilina 500 mg'];
+    nomes.forEach((nome, i) => lista.push({ id: fixo('bcde'[i]), nome, saldo: '6' }));
+  }
+  // O mesmo nome de um remédio parado, para a volta pedir confirmação.
+  if (cenario === 'parado') {
+    lista.push({ id: REMEDIO.dimenidrinatoRepetido, nome: 'Dimenidrinato 100 mg', saldo: '20' });
+  }
   return lista.map((remedio) => ({ ...base, ...remedio }));
 }
 
@@ -257,6 +266,74 @@ function criarPrescricoes(relogio) {
     },
   ];
   return lista.map((prescricao) => ({ ...base, serie_id: prescricao.id, ...prescricao }));
+}
+
+// --- paradas --------------------------------------------------------------------
+
+const PARADA_DESFEITA = '90000000-0000-4000-8000-000000000009';
+
+/** Encerra as prescrições do remédio, como o servidor faz. */
+export function criarParada(estado, remedioId, { id, autor, motivo, em }) {
+  const parado_em = rfc3339(em);
+  return {
+    id,
+    autor,
+    parado_em,
+    motivo,
+    desfazer_ate: rfc3339(em + DIA),
+    prescricoes: estado.prescricoes
+      .filter((p) => p.remedio_id === remedioId)
+      .map((p) => ({ ...p, encerrada_em: parado_em })),
+  };
+}
+
+/** Da mais nova para a mais antiga: duas dentro do prazo de desfazer, e uma vencida. */
+function criarParadas(estado) {
+  const { minutosAtras, agora } = estado.relogio;
+  if (estado.cenario === 'muitos-parados') {
+    return montarParadas(
+      estado,
+      estado.remedios.map(({ id }, i) => [
+        id,
+        i % 2 ? PESSOAS.longa : PESSOAS.celia,
+        'O tratamento acabou',
+        i < 2 ? minutosAtras(60 * (i + 1)) : agora - i * 3 * DIA,
+      ]),
+    );
+  }
+  if (estado.cenario !== 'parado') return {};
+  const paradas = [
+    [REMEDIO.metoprolol, PESSOAS.celia, 'O médico mandou parar', minutosAtras(120)],
+    [REMEDIO.dimenidrinato, PESSOAS.longa, 'Foi cadastrado errado', minutosAtras(300)],
+    [REMEDIO.calcio, PESSOAS.marina, 'O tratamento acabou', agora - 5 * DIA],
+  ];
+  return montarParadas(estado, paradas);
+}
+
+function montarParadas(estado, paradas) {
+  return Object.fromEntries(
+    paradas.map(([remedio, autor, motivo, em], i) => [
+      remedio,
+      criarParada(estado, remedio, { id: `90000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`, autor, motivo, em }),
+    ]),
+  );
+}
+
+/** Remédio parado não gera consumo, prazo nem compra. */
+const semConsumo = (remedio) => ({ ...remedio, dias_restantes: null, doses_restantes: null, baixo: false });
+
+export const emUso = (estado) => estado.remedios.filter(({ id }) => !estado.paradas[id]);
+
+/** Parada que já terminou: a da losartana, desfeita no cenário `desfeito`. */
+export const jaTerminou = (estado, remedio, parada) =>
+  estado.cenario === 'desfeito' && remedio === REMEDIO.losartana && parada === PARADA_DESFEITA;
+
+export function criarParados(estado) {
+  return Object.entries(estado.paradas).map(([id, { prescricoes: _encerradas, ...parada }]) => ({
+    id,
+    nome: estado.remedios.find((remedio) => remedio.id === id).nome,
+    parada,
+  }));
 }
 
 // --- registros ----------------------------------------------------------------
@@ -410,10 +487,10 @@ function relatosDeHoje(prescricao, posicao, cenario) {
   const roteiro = {
     [`${PRESCRICAO.donepezila}/0`]: ['dada', conflito ? 'dose-repetida' : 'dose-simples'],
     [`${PRESCRICAO.insulinaFixa}/0`]: ['dada', conflito ? 'dose-resolvida' : 'dose-corrigida'],
-    [`${PRESCRICAO.metoprolol}/0`]: ['nao_dada', 'dose-nao-dada'],
+    [`${PRESCRICAO.metoprolol}/0`]: cenario === 'parado' ? ['atrasada', null] : ['nao_dada', 'dose-nao-dada'],
     [`${PRESCRICAO.metoprolol}/1`]: [conflito ? 'conferir_antes' : 'pendente', null],
     [`${PRESCRICAO.calcio}/0`]: ['recusada', 'dose-recusada'],
-    [`${PRESCRICAO.losartana}/0`]: ['atrasada', null],
+    [`${PRESCRICAO.losartana}/0`]: [cenario === 'desfeito' ? 'conferir_antes' : 'atrasada', null],
   };
   return roteiro[chave] ?? ['pendente', null];
 }
@@ -504,6 +581,7 @@ function criarDoses(estado, dia, novo) {
         orientacao: prescricao.orientacao,
         prevista_para: rfc3339(prevista),
         situacao,
+        conferir_por: situacao !== 'conferir_antes' ? null : cenario === 'desfeito' ? 'parada' : 'mudanca',
         ultimo_local: estado.ultimoLocal(remedio),
         registros: registrosDoRoteiro(roteiro, novo, dose, em),
       };
@@ -523,7 +601,7 @@ function criarReposicoes(estado) {
     [REMEDIO.losartana]: { situacao: 'receita_solicitada', responsavel: PESSOAS.longa },
     [REMEDIO.insulina]: { situacao: 'aberta', responsavel: PESSOAS.celia },
   };
-  return estado.remedios
+  return emUso(estado)
     .filter((remedio) => remedio.baixo)
     .map((remedio, i) => ({
       id: `40000000-0000-4000-8000-00000000000${i + 1}`,
@@ -591,7 +669,7 @@ export function criarEstado(agora, cenario = null) {
       fuso: FUSO,
       hora_resumo: '20:00',
     },
-    remedios: vazio ? [] : criarRemedios(),
+    remedios: vazio ? [] : criarRemedios(cenario),
     prescricoes: vazio ? [] : criarPrescricoes(relogio),
     plantao: vazio
       ? null
@@ -611,9 +689,26 @@ export function criarEstado(agora, cenario = null) {
           }
         : null,
   };
+  estado.paradas = criarParadas(estado);
   estado.equipe = criarEquipe(estado);
   estado.reposicoes = criarReposicoes(estado);
   return estado;
+}
+
+/** A dose de remédio parado só fica na lista com registro. A de depois da parada nem existe. */
+function foiCobrada(estado, dose) {
+  const parada = estado.paradas[dose.remedio_id];
+  return !parada || (dose.prevista_para < parada.parado_em && dose.registros.length > 0);
+}
+
+/** O que a ficha oferece para registrar: a dose vencida antes da parada, e a de parada desfeita. */
+function criarSemRegistro(estado, remedio) {
+  const { hoje, ontem, agora } = estado.relogio;
+  const parada = estado.paradas[remedio.id];
+  return [ontem, hoje]
+    .flatMap((dia) => criarDoses(estado, dia, fabricaDeRegistros(dia, agora)))
+    .filter((dose) => dose.remedio_id === remedio.id && dose.registros.length === 0)
+    .filter((dose) => (parada ? dose.prevista_para < parada.parado_em : dose.conferir_por === 'parada'));
 }
 
 /** Doses e registros de um dia. Um sai do outro, então a contagem do resumo sempre fecha. */
@@ -621,7 +716,7 @@ export function criarDia(estado, dia) {
   const { relogio } = estado;
   if (estado.vazio) return { doses: [], registros: [] };
   const novo = fabricaDeRegistros(dia, relogio.agora);
-  const doses = criarDoses(estado, dia, novo);
+  const doses = criarDoses(estado, dia, novo).filter((dose) => foiCobrada(estado, dose));
   let outros = [];
   if (dia === relogio.hoje) outros = outrosDeHoje(novo, relogio, estado);
   if (dia < relogio.hoje) outros = outrosDeDiaPassado(novo, dia);
@@ -632,7 +727,7 @@ export function criarDia(estado, dia) {
 export function criarSeNecessario(estado) {
   const { registros } = criarDia(estado, estado.relogio.hoje);
   return estado.prescricoes
-    .filter((prescricao) => prescricao.tipo === 'se_necessario')
+    .filter((prescricao) => prescricao.tipo === 'se_necessario' && !estado.paradas[prescricao.remedio_id])
     .map((prescricao) => {
       const remedio = estado.remedios.find((r) => r.id === prescricao.remedio_id);
       const ultima = registros.find((r) => r.dose?.prescricao_id === prescricao.id);
@@ -686,20 +781,23 @@ export function criarResumo(estado, dia) {
 
 export function criarFicha(estado, remedio) {
   const { relogio } = estado;
+  const parada = estado.paradas[remedio.id] ?? null;
   const aberta = relogio.minutosAtras(60) - 24 * DIA;
   const aConferir = criarDia(estado, relogio.hoje).registros.filter(
     ({ conflito, dose }) =>
       dose?.remedio_id === remedio.id && dose.resultado === 'dada' && conflito && conflito.resolucao === null,
   );
   return {
-    ...remedio,
+    ...(parada ? semConsumo(remedio) : remedio),
+    parada,
+    sem_registro: criarSemRegistro(estado, remedio),
     doses_a_conferir: aConferir.map(({ id, dose }) => ({
       registro_id: id,
       prescricao_id: dose.prescricao_id,
       prevista_para: dose.prevista_para,
     })),
     saldo_se_a_mais: aConferir.length > 0 ? '-1' : remedio.saldo,
-    prescricoes: estado.prescricoes.filter((p) => p.remedio_id === remedio.id),
+    prescricoes: parada ? [] : estado.prescricoes.filter((p) => p.remedio_id === remedio.id),
     embalagem_aberta:
       remedio.validade_aberto_dias === null
         ? null
@@ -803,7 +901,7 @@ export const remedioNovo = (corpo) => ({
 });
 
 export function prescricaoNova(estado, corpo, remedioId, anterior = null) {
-  const { motivo: _motivo, comecar_agora: agora, ...campos } = corpo;
+  const { motivo: _motivo, comecar_agora: agora, parada: _parada, confirma_nome: _confirma, ...campos } = corpo;
   return {
     remedio_id: remedioId,
     serie_id: anterior?.serie_id ?? corpo.id,

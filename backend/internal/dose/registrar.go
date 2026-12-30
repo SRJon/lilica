@@ -98,15 +98,24 @@ func registrar(ctx context.Context, tx pgx.Tx, m acesso.Membro, e Entrada, agora
 	if err != nil {
 		return Resultado{}, err
 	}
-	if err := conferirConfirmacoes(e, regra.Tipo); err != nil {
+	a, err := lerAlcance(ctx, tx, m, e, p, agora)
+	if err != nil {
 		return Resultado{}, err
 	}
-	c := conferida{Entrada: e, remedio: remedio, substituida: p.SubstituidaPor != nil}
+	if err := conferirConfirmacoes(e, regra.Tipo, a); err != nil {
+		return Resultado{}, err
+	}
+	c := conferida{Entrada: e, remedio: remedio, temOutra: a.temOutra}
 	if c.quantidade, err = conferirPrescricao(e, regra, remedio.Via, m.Fuso); err != nil {
 		return Resultado{}, err
 	}
+	if c.foraDoLimite, err = conferirParada(e, a, m.Fuso); err != nil {
+		return Resultado{}, err
+	}
 	if regra.Tipo == agenda.SeNecessario {
-		c.foraDoLimite, err = conferirLimite(ctx, tx, m, e, remedio.ID, regra)
+		var fora bool
+		fora, err = conferirLimite(ctx, tx, m, e, remedio.ID, regra)
+		c.foraDoLimite = c.foraDoLimite || fora
 	} else {
 		c.relatos, c.semConferir, err = conferirDose(ctx, tx, m, e, agora)
 	}
@@ -123,12 +132,13 @@ type conferida struct {
 	// quantidade é a que baixa do estoque. Só vale na dose dada.
 	quantidade decimal.Decimal
 	// relatos são os outros da mesma dose. A só se necessário não tem.
-	relatos      []Relato
+	relatos []Relato
+	// foraDoLimite marca a dose fora do limite do dia ou dada depois da parada.
 	foraDoLimite bool
 	// semConferir é a dose que chegou pela fila sem a conferência que pedia.
 	semConferir bool
-	// substituida diz que a prescrição do envio já tem outra no lugar.
-	substituida bool
+	// temOutra diz que a prescrição do envio já tem outra no lugar, pela troca ou pela volta.
+	temOutra bool
 }
 
 // gravar insere o relato com o conflito, os avisos e a baixa dele.

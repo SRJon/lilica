@@ -53,6 +53,11 @@ SELECT (to_jsonb(t) || jsonb_build_object('quantidade', trim_scale(t.quantidade)
 FROM prescricoes t WHERE t.paciente_id = $1
 ORDER BY t.criada_em, t.id;
 
+-- name: DadosExportarParadas :many
+SELECT (to_jsonb(t))::jsonb AS linha
+FROM paradas t WHERE t.paciente_id = $1
+ORDER BY t.parado_em, t.id;
+
 -- name: DadosExportarRemedios :many
 SELECT (to_jsonb(t) || jsonb_build_object('rendimento', trim_scale(t.rendimento)::text))::jsonb AS linha
 FROM remedios t WHERE t.paciente_id = $1
@@ -108,6 +113,9 @@ DELETE FROM convites WHERE paciente_id = $1;
 
 -- name: DadosApagarPrescricoes :exec
 DELETE FROM prescricoes WHERE paciente_id = $1;
+
+-- name: DadosApagarParadas :exec
+DELETE FROM paradas WHERE paciente_id = $1;
 
 -- name: DadosApagarRemedios :exec
 DELETE FROM remedios WHERE paciente_id = $1;

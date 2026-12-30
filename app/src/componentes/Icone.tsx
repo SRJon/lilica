@@ -38,6 +38,11 @@ import { EyeIcon } from 'phosphor-react-native/src/icons/Eye';
 import { EyeSlashIcon } from 'phosphor-react-native/src/icons/EyeSlash';
 import { CopyIcon } from 'phosphor-react-native/src/icons/Copy';
 import { UserPlusIcon } from 'phosphor-react-native/src/icons/UserPlus';
+import { DotsThreeCircleIcon } from 'phosphor-react-native/src/icons/DotsThreeCircle';
+import { BellIcon } from 'phosphor-react-native/src/icons/Bell';
+import { UserIcon } from 'phosphor-react-native/src/icons/User';
+import { CircleHalfIcon } from 'phosphor-react-native/src/icons/CircleHalf';
+import { SignOutIcon } from 'phosphor-react-native/src/icons/SignOut';
 import { usarTema } from '../tema/tema';
 import type { NomeCor } from '../tema/tokens';
 
@@ -70,6 +75,11 @@ const ICONES = {
   conflito: ArrowsSplitIcon,
   naoEnviado: CloudSlashIcon,
   anulado: ProhibitIcon,
+  outros: DotsThreeCircleIcon,
+  avisos: BellIcon,
+  pessoa: UserIcon,
+  aparencia: CircleHalfIcon,
+  sair: SignOutIcon,
   // Controles. Sem rótulo visível: quem usa dá o nome acessível.
   fechar: XIcon,
   anterior: CaretLeftIcon,

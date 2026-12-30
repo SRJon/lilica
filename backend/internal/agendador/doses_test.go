@@ -69,9 +69,17 @@ func (c *cenario) executar(sql string, args ...any) {
 // fixa grava uma prescrição diária que vale desde o dia zero.
 func (c *cenario) fixa(horarios ...string) uuid.UUID {
 	c.t.Helper()
+	return c.fixaDesde(em(0, 0, 0), horarios...)
+}
+
+// fixaDesde grava uma prescrição diária criada em `criada`, e que vale desde esse dia. A
+// hora importa: a parada tira da lista só a prescrição que nasceu antes dela.
+func (c *cenario) fixaDesde(criada time.Time, horarios ...string) uuid.UUID {
+	c.t.Helper()
 	id := uuid.New()
-	c.executar(`INSERT INTO prescricoes (id, paciente_id, remedio_id, serie_id, tipo, quantidade, horarios, inicio, autor_id)
-		VALUES ($1, $2, $3, $1, 'fixa', 0.5, $4, '2026-03-02', $5)`, id, c.Paciente, c.remedio, horarios, c.Responsavel)
+	c.executar(`INSERT INTO prescricoes (id, paciente_id, remedio_id, serie_id, tipo, quantidade, horarios, inicio, autor_id, criada_em)
+		VALUES ($1, $2, $3, $1, 'fixa', 0.5, $4, $5, $6, $7)`,
+		id, c.Paciente, c.remedio, horarios, diaCivil(criada, saoPaulo), c.Responsavel, criada)
 	return id
 }
 

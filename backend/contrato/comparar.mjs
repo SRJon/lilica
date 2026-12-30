@@ -7,8 +7,12 @@ const [arquivoDeRotas, arquivoDoContrato] = process.argv.slice(2);
 
 const doBinario = readFileSync(arquivoDeRotas, 'utf8').split('\n').filter(Boolean);
 const contrato = JSON.parse(readFileSync(arquivoDoContrato, 'utf8'));
+// `x-etapa` marca a rota que o contrato já descreve e que o servidor ainda não publica. A rota
+// publicada com a marca cai em "falta no contrato": quem publica tira a marca.
 const doContrato = Object.entries(contrato.paths).flatMap(([caminho, item]) =>
-  METODOS.filter((metodo) => metodo in item).map((metodo) => `${metodo.toUpperCase()} ${caminho}`),
+  METODOS.filter((metodo) => metodo in item && !('x-etapa' in item[metodo])).map(
+    (metodo) => `${metodo.toUpperCase()} ${caminho}`,
+  ),
 );
 
 const falhas = [

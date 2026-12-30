@@ -15,10 +15,15 @@ import {
   criarDia,
   criarEstado,
   criarFicha,
+  criarParada,
+  criarParados,
   criarResumo,
   criarSeNecessario,
   diasDepois,
   doseNova,
+  emUso,
+  jaTerminou,
+  FUSO,
   instante,
   prescricaoNova,
   registroNovo,
@@ -54,6 +59,7 @@ class ErroDaApi extends Error {
 }
 
 const naoEncontrado = () => new ErroDaApi(404, 'nao_encontrado', 'Não encontrado.');
+const conflito = (codigo, detalhe) => new ErroDaApi(409, codigo, 'Conflito com o estado atual.', detalhe);
 const invalida = (campo) => new ErroDaApi(422, 'entrada_invalida', 'Entrada inválida.', campo);
 
 function achar(lista, id, campo = 'id') {
@@ -151,9 +157,27 @@ function criarLink({ estado }) {
   });
 }
 
+function fraseDaParada(estado, { parado_em, autor }) {
+  const partes = new Intl.DateTimeFormat('pt-BR', {
+    timeZone: FUSO, day: '2-digit', month: '2-digit', hour: 'numeric', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(parado_em));
+  const ler = (tipo) => partes.find(({ type }) => type === tipo).value;
+  const dia = `${ler('day')}/${ler('month')}`;
+  const outroDia = dia !== estado.relogio.hoje.slice(5).split('-').reverse().join('/');
+  return `Este remédio parou de ser usado ${outroDia ? `em ${dia} ` : ''}às ${Number(ler('hour'))}h${ler('minute')}, por ${autor.nome}.`;
+}
+
+function conferirParada(estado, corpo, remedio) {
+  const parada = estado.paradas[remedio];
+  const depois = parada && Date.parse(corpo.ocorrido_em) >= Date.parse(parada.parado_em);
+  const pergunta = corpo.resultado === 'dada' && corpo.origem === 'na_hora' && !corpo.confirmacoes.includes('fora_do_limite');
+  if (depois && pergunta) throw conflito('fora_do_limite', fraseDaParada(estado, parada));
+}
+
 function registrarDose({ estado, corpo }) {
   const registro = doseNova(estado, corpo);
   if (!registro) throw naoEncontrado();
+  conferirParada(estado, corpo, registro.dose.remedio_id);
   if (corpo.resultado === 'dada' && registro.dose.quantidade === null) throw invalida('quantidade');
   return criado(registro);
 }
@@ -298,8 +322,50 @@ function pesquisarCatalogo({ busca }) {
   return ok({ itens: buscarNoCatalogo(trecho) });
 }
 
+function parar({ estado, corpo, ids }) {
+  const remedio = achar(estado.remedios, ids.remedio);
+  if (estado.paradas[remedio.id]) return ok(criarFicha(estado, remedio));
+  const parada = criarParada(estado, remedio.id, { ...corpo, autor: eu(estado), em: estado.relogio.agora });
+  return criado(criarFicha({ ...estado, paradas: { ...estado.paradas, [remedio.id]: parada } }, remedio));
+}
+
+function conferirNome(estado, remedio, confirmado) {
+  const igual = (outro) => outro.nome.trim().toLowerCase() === remedio.nome.trim().toLowerCase();
+  if (!confirmado && emUso(estado).some(igual)) throw conflito('nome_repetido');
+}
+
+function desfazer({ estado, corpo, ids }) {
+  const remedio = achar(estado.remedios, ids.remedio);
+  if (jaTerminou(estado, remedio.id, ids.parada)) return ok(criarFicha(estado, remedio));
+  const parada = estado.paradas[remedio.id];
+  if (parada?.id !== ids.parada) throw naoEncontrado();
+  if (Date.parse(parada.desfazer_ate) < estado.relogio.agora) throw conflito('prazo_encerrado');
+  conferirNome(estado, remedio, corpo.confirma_nome);
+  const { [remedio.id]: _desfeita, ...paradas } = estado.paradas;
+  return ok(criarFicha({ ...estado, paradas }, remedio));
+}
+
+function novaPrescricao({ estado, corpo, ids }) {
+  const remedio = achar(estado.remedios, ids.remedio);
+  const parada = estado.paradas[remedio.id];
+  if (parada && corpo.parada === undefined) throw conflito('remedio_parado');
+  if (corpo.parada !== undefined) {
+    if (jaTerminou(estado, remedio.id, corpo.parada)) throw conflito('remedio_em_uso');
+    if (parada?.id !== corpo.parada) throw naoEncontrado();
+    conferirNome(estado, remedio, corpo.confirma_nome);
+  }
+  return criarPrescricao(prescricaoNova(estado, corpo, remedio.id));
+}
+
+/** A prescrição que a pessoa quer trocar. A de remédio parado não aceita troca. */
+function acharTrocavel(estado, id) {
+  const atual = achar(estado.prescricoes, id);
+  if (estado.paradas[atual.remedio_id]) throw conflito('remedio_parado');
+  return atual;
+}
+
 function alterarPrescricao({ estado, corpo, ids }) {
-  const atual = achar(estado.prescricoes, ids.prescricao);
+  const atual = acharTrocavel(estado, ids.prescricao);
   return criarPrescricao(prescricaoNova(estado, corpo, atual.remedio_id, atual));
 }
 
@@ -309,14 +375,17 @@ function criarPrescricao(nova) {
 }
 
 function voltarPrescricao({ estado, corpo, ids }) {
-  const atual = achar(estado.prescricoes, ids.prescricao);
+  const atual = acharTrocavel(estado, ids.prescricao);
   if (!atual.tem_anterior) throw invalida('prescricao');
   return criado({ ...atual, id: corpo.id, inicio: diasDepois(estado.relogio.hoje, 1) });
 }
 
 function alterarRemedio({ estado, corpo, ids }) {
-  const { motivo: _motivo, ...campos } = corpo;
-  return ok(criarFicha(estado, { ...achar(estado.remedios, ids.remedio), ...campos }));
+  const { motivo = '', ...campos } = corpo;
+  const atual = achar(estado.remedios, ids.remedio);
+  const mudouOutro = Object.keys(campos).some((campo) => campo !== 'nome' && campos[campo] !== atual[campo]);
+  if (mudouOutro && !/\S/.test(motivo)) throw invalida('motivo');
+  return ok(criarFicha(estado, { ...atual, ...campos }));
 }
 
 function dosesDoDia(pedido) {
@@ -363,7 +432,7 @@ const ROTAS = [
   ['POST', `${P}/equipe/{usuario}/redefinicao`, redefinirSenha],
   ['POST', `${P}/equipe/{usuario}/remover`, daEquipe],
   ['POST', `${P}/equipe/{usuario}/reativar`, daEquipe],
-  ['GET', `${P}/remedios`, ({ estado }) => ok({ itens: estado.remedios })],
+  ['GET', `${P}/remedios`, ({ estado }) => ok({ itens: emUso(estado), parados: criarParados(estado) })],
   [
     'POST',
     `${P}/remedios`,
@@ -386,10 +455,11 @@ const ROTAS = [
   [
     'POST',
     `${P}/remedios/{remedio}/prescricoes`,
-    ({ estado, corpo, ids }) =>
-      criarPrescricao(prescricaoNova(estado, corpo, achar(estado.remedios, ids.remedio).id)),
+    novaPrescricao,
     CORPOS.prescricaoNova,
   ],
+  ['POST', `${P}/remedios/{remedio}/paradas`, parar, CORPOS.parada],
+  ['POST', `${P}/remedios/{remedio}/paradas/{parada}/desfazer`, desfazer, CORPOS.desfazer],
   [
     'POST',
     `${P}/prescricoes/{prescricao}/alterar`,

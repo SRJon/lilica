@@ -362,8 +362,11 @@ export interface paths {
         /** Ficha do remédio */
         get: operations["consultarRemedio"];
         /**
-         * Altera o remédio, com motivo
+         * Altera o remédio
          * @description O corpo substitui todos os campos. A alteração entra no histórico.
+         *     O motivo é obrigatório quando muda algo além do nome. Sem ele, a resposta é 422 em `motivo`.
+         *     Se só o nome mudou, o motivo ausente ou em branco vira `correção do nome`.
+         *     Se nada mudou e não há motivo, a resposta traz a ficha, sem histórico e sem aviso.
          */
         put: operations["alterarRemedio"];
         post?: never;
@@ -395,6 +398,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/pacientes/{paciente}/remedios/{remedio}/paradas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 99999999-9999-4999-8999-999999999999 */
+                paciente: components["parameters"]["Paciente"];
+                /** @example 55555555-5555-4555-8555-555555555555 */
+                remedio: components["parameters"]["Remedio"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Para de usar o remédio, com motivo
+         * @description Encerra na hora as prescrições em vigor e as futuras. Nenhuma dose sem registro do remédio
+         *     volta à lista ou aos avisos. A reposição em curso fica dispensada, e o saldo não muda. A equipe
+         *     recebe um push. Não existe envio pela fila. Remédio já parado devolve 200 com a ficha atual.
+         */
+        post: operations["pararRemedio"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/pacientes/{paciente}/remedios/{remedio}/paradas/{parada}/desfazer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 99999999-9999-4999-8999-999999999999 */
+                paciente: components["parameters"]["Paciente"];
+                /** @example 55555555-5555-4555-8555-555555555555 */
+                remedio: components["parameters"]["Remedio"];
+                /** @example 83838383-8383-4383-8383-838383838383 */
+                parada: components["parameters"]["Parada"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Desfaz a parada, em até 24 horas
+         * @description Reabre só as prescrições que esta parada encerrou, com os mesmos horários. A dose com horário
+         *     dentro da parada volta em `conferir_antes`. Repetir o pedido devolve a ficha atual.
+         */
+        post: operations["desfazerParada"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/pacientes/{paciente}/remedios/{remedio}/prescricoes": {
         parameters: {
             query?: never;
@@ -411,7 +469,9 @@ export interface paths {
         put?: never;
         /**
          * Prescrição nova
-         * @description Abre uma série. Hoje valem só os horários que ainda não passaram.
+         * @description Abre uma série. Hoje valem só os horários que ainda não passaram. Em remédio parado, `parada`
+         *     é obrigatória, e a mesma gravação encerra a parada: é a volta com dose nova. Vale a qualquer
+         *     tempo. O remédio só volta a ser usado se a prescrição for aceita.
          */
         post: operations["criarPrescricao"];
         delete?: never;
@@ -929,12 +989,12 @@ export interface components {
             mensagem: string;
             /**
              * @description Em `entrada_invalida`, o nome do campo. Em `fora_do_limite`, a frase com hora e autor da
-             *     última dose. Nos outros códigos, vazio.
+             *     última dose ou da parada. Nos outros códigos, vazio.
              */
             detalhe: string;
         };
         /** @enum {string} */
-        CodigoDeErro: "nao_autenticado" | "credencial_invalida" | "papel_insuficiente" | "termo_pendente" | "origem_recusada" | "nao_encontrado" | "metodo_invalido" | "telefone_ja_cadastrado" | "unidade_travada" | "prescricao_desatualizada" | "conflito_aberto" | "conflito_resolvido" | "fora_do_limite" | "conferir_antes" | "id_em_uso" | "ultimo_responsavel" | "registro_ja_anulado" | "convite_invalido" | "corpo_grande" | "entrada_invalida" | "muitas_tentativas" | "erro_interno";
+        CodigoDeErro: "nao_autenticado" | "credencial_invalida" | "papel_insuficiente" | "termo_pendente" | "origem_recusada" | "nao_encontrado" | "metodo_invalido" | "telefone_ja_cadastrado" | "unidade_travada" | "prescricao_desatualizada" | "conflito_aberto" | "conflito_resolvido" | "remedio_parado" | "remedio_em_uso" | "prazo_encerrado" | "nome_repetido" | "fora_do_limite" | "conferir_antes" | "id_em_uso" | "ultimo_responsavel" | "registro_ja_anulado" | "convite_invalido" | "corpo_grande" | "entrada_invalida" | "muitas_tentativas" | "erro_interno";
         Saude: {
             /** @enum {string} */
             situacao: "ok";
@@ -1074,17 +1134,59 @@ export interface components {
             baixo: boolean;
         };
         ListaDeRemedios: {
+            /** @description Só os em uso. */
             itens: components["schemas"]["Remedio"][];
+            /** @description Da parada mais nova para a mais antiga. Ausente em servidor antigo. */
+            parados?: components["schemas"]["RemedioParado"][];
         };
         FichaDoRemedio: components["schemas"]["Remedio"] & {
             /** @description Segundos relatos de dose dada, em conflito aberto. Nenhum deles baixou o estoque. */
             doses_a_conferir: components["schemas"]["DoseAConferir"][];
             /** @description O saldo se todas as `doses_a_conferir` forem dose a mais. Igual a `saldo` quando nenhuma mudaria a conta. */
             saldo_se_a_mais: components["schemas"]["QuantidadeComSinal"];
-            /** @description As prescrições em vigor hoje e as que começam amanhã. */
+            /** @description As prescrições em vigor hoje e as que começam amanhã. Vazia em remédio parado. */
             prescricoes: components["schemas"]["Prescricao"][];
             embalagem_aberta: components["schemas"]["EmbalagemAberta"] | null;
             ultimo_local: components["schemas"]["UltimoLocal"] | null;
+            /** @description A parada aberta. `null` em remédio em uso. Ausente em servidor antigo, e vale `null`. */
+            parada?: components["schemas"]["Parada"] | null;
+            /**
+             * @description Doses vencidas de hoje e de ontem que a parada tirou da lista, e as que esperam
+             *     conferência por `parada`. Os dias contam da parada. Vale em remédio parado e, depois da
+             *     volta, em remédio em uso, até alguém registrar. Ausente em servidor antigo.
+             */
+            sem_registro?: components["schemas"]["DoseDoDia"][];
+        };
+        ResumoDaParada: {
+            id: components["schemas"]["Id"];
+            autor: components["schemas"]["Pessoa"];
+            parado_em: components["schemas"]["Instante"];
+            motivo: string;
+            /** @description Último instante para `desfazerParada`, 24 horas depois de `parado_em`. */
+            desfazer_ate: components["schemas"]["Instante"];
+        };
+        Parada: {
+            id: components["schemas"]["Id"];
+            autor: components["schemas"]["Pessoa"];
+            parado_em: components["schemas"]["Instante"];
+            motivo: string;
+            /** @description Último instante para `desfazerParada`, 24 horas depois de `parado_em`. */
+            desfazer_ate: components["schemas"]["Instante"];
+            /** @description As que esta parada encerrou. `desfazerParada` reabre estas. */
+            prescricoes: components["schemas"]["Prescricao"][];
+        };
+        RemedioParado: {
+            id: components["schemas"]["Id"];
+            nome: string;
+            parada: components["schemas"]["ResumoDaParada"];
+        };
+        NovaParada: {
+            id: components["schemas"]["Id"];
+            motivo: components["schemas"]["Motivo"];
+        };
+        DesfazerParada: {
+            /** @description A pessoa viu que outro remédio em uso tem o mesmo nome. */
+            confirma_nome?: boolean;
         };
         /** @description Último local de aplicação do remédio injetável. */
         UltimoLocal: {
@@ -1104,7 +1206,8 @@ export interface components {
             saldo_minimo_doses?: number | null;
         };
         RemedioAlterado: {
-            motivo: components["schemas"]["Motivo"];
+            /** @description Obrigatório quando muda algo além do nome. */
+            motivo?: string;
             nome: components["schemas"]["Nome"];
             unidade: components["schemas"]["Unidade"];
             via: components["schemas"]["Via"];
@@ -1118,7 +1221,7 @@ export interface components {
             id: components["schemas"]["Id"];
             autor: components["schemas"]["Pessoa"];
             criada_em: components["schemas"]["Instante"];
-            /** @description No cadastro, vale `cadastro`. */
+            /** @description No cadastro, vale `cadastro`. Na correção só do nome sem motivo, vale `correção do nome`. */
             motivo: string;
             /** @enum {string} */
             item_tipo: "remedio" | "prescricao";
@@ -1175,7 +1278,7 @@ export interface components {
              * @description Último dia com dose.
              */
             fim: string | null;
-            /** @description Instante da troca com `comecar_agora`. */
+            /** @description Instante da troca com `comecar_agora`, ou da parada do remédio. */
             encerrada_em: components["schemas"]["Instante"] | null;
             substituida_por: components["schemas"]["Id"] | null;
             /** @description Minutos entre doses só se necessário. */
@@ -1198,6 +1301,10 @@ export interface components {
          */
         NovaPrescricao: {
             id: components["schemas"]["Id"];
+            /** @description A parada aberta que esta prescrição encerra. Obrigatória em remédio parado. */
+            parada?: components["schemas"]["Id"];
+            /** @description Só com `parada`. A pessoa viu que outro remédio em uso tem o mesmo nome. */
+            confirma_nome?: boolean;
             tipo: components["schemas"]["TipoDePrescricao"];
             quantidade?: components["schemas"]["QuantidadePositiva"];
             horarios?: components["schemas"]["Horarios"];
@@ -1261,6 +1368,13 @@ export interface components {
              * @enum {string}
              */
             situacao: "pendente" | "dada" | "recusada" | "nao_dada" | "atrasada" | "conferir_antes";
+            /**
+             * @description Por que a dose está em `conferir_antes`. `parada`: o remédio estava parado neste horário.
+             *     `mudanca`: chegou dose de antes da mudança de dose ou horário, ou dada adiantada. Com os
+             *     dois motivos, vale `parada`. `null` nas outras situações. Ausente em servidor antigo.
+             * @enum {string|null}
+             */
+            conferir_por?: "parada" | "mudanca" | null;
             ultimo_local: components["schemas"]["UltimoLocal"] | null;
             /** @description Todos os relatos desta dose, do mais antigo para o mais novo, com os anulados. */
             registros: components["schemas"]["Registro"][];
@@ -1743,7 +1857,7 @@ export interface components {
                 "application/json": components["schemas"]["Erro"];
             };
         };
-        /** @description `prescricao_desatualizada`, quando outra pessoa já substituiu esta. `id_em_uso`, quando o id já pertence a outro item, autor ou paciente. */
+        /** @description `prescricao_desatualizada`, quando outra pessoa já substituiu esta, ou quando uma parada a encerrou e o remédio já voltou com outra dose. `remedio_parado`, quando o remédio não está em uso. `id_em_uso`, quando o id já pertence a outro item, autor ou paciente. */
         PrescricaoDesatualizada: {
             headers: {
                 [name: string]: unknown;
@@ -1904,7 +2018,9 @@ export interface components {
                  *       "ultimo_local": {
                  *         "local_aplicacao": "Abdômen, lado esquerdo",
                  *         "ocorrido_em": "2026-12-22T11:05:00Z"
-                 *       }
+                 *       },
+                 *       "parada": null,
+                 *       "sem_registro": []
                  *     }
                  */
                 "application/json": components["schemas"]["FichaDoRemedio"];
@@ -2204,6 +2320,8 @@ export interface components {
         Remedio: components["schemas"]["Id"];
         /** @example 66666666-6666-4666-8666-666666666666 */
         Prescricao: components["schemas"]["Id"];
+        /** @example 83838383-8383-4383-8383-838383838383 */
+        Parada: components["schemas"]["Id"];
         /** @example 77777777-7777-4777-8777-777777777777 */
         Registro: components["schemas"]["Id"];
         /** @example 90909090-9090-4090-8090-909090909090 */
@@ -3015,6 +3133,83 @@ export interface operations {
             500: components["responses"]["ErroInterno"];
         };
     };
+    pararRemedio: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 99999999-9999-4999-8999-999999999999 */
+                paciente: components["parameters"]["Paciente"];
+                /** @example 55555555-5555-4555-8555-555555555555 */
+                remedio: components["parameters"]["Remedio"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "id": "83838383-8383-4383-8383-838383838383",
+                 *       "motivo": "O médico mandou parar"
+                 *     }
+                 */
+                "application/json": components["schemas"]["NovaParada"];
+            };
+        };
+        responses: {
+            200: components["responses"]["FichaDoRemedio"];
+            201: components["responses"]["FichaDoRemedio"];
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["Proibido"];
+            404: components["responses"]["NaoEncontrado"];
+            409: components["responses"]["IdEmUso"];
+            413: components["responses"]["CorpoGrande"];
+            422: components["responses"]["EntradaInvalida"];
+            500: components["responses"]["ErroInterno"];
+        };
+    };
+    desfazerParada: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @example 99999999-9999-4999-8999-999999999999 */
+                paciente: components["parameters"]["Paciente"];
+                /** @example 55555555-5555-4555-8555-555555555555 */
+                remedio: components["parameters"]["Remedio"];
+                /** @example 83838383-8383-4383-8383-838383838383 */
+                parada: components["parameters"]["Parada"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DesfazerParada"];
+            };
+        };
+        responses: {
+            200: components["responses"]["FichaDoRemedio"];
+            401: components["responses"]["NaoAutenticado"];
+            403: components["responses"]["Proibido"];
+            404: components["responses"]["NaoEncontrado"];
+            /**
+             * @description `remedio_em_uso`, quando o remédio já voltou com dose nova. `prazo_encerrado`, depois de
+             *     `desfazer_ate`. `nome_repetido`, quando outro remédio em uso tem o mesmo nome e falta
+             *     `confirma_nome`. Nada foi gravado.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Erro"];
+                };
+            };
+            413: components["responses"]["CorpoGrande"];
+            422: components["responses"]["EntradaInvalida"];
+            500: components["responses"]["ErroInterno"];
+        };
+    };
     criarPrescricao: {
         parameters: {
             query?: never;
@@ -3038,7 +3233,19 @@ export interface operations {
             401: components["responses"]["NaoAutenticado"];
             403: components["responses"]["Proibido"];
             404: components["responses"]["NaoEncontrado"];
-            409: components["responses"]["IdEmUso"];
+            /**
+             * @description `remedio_parado`, sem `parada` em remédio parado. `remedio_em_uso`, quando a parada já foi
+             *     encerrada. `nome_repetido`, quando outro remédio em uso tem o mesmo nome e falta
+             *     `confirma_nome`. `id_em_uso`, como nas outras rotas. Nada foi gravado.
+             */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Erro"];
+                };
+            };
             413: components["responses"]["CorpoGrande"];
             422: components["responses"]["EntradaInvalida"];
             500: components["responses"]["ErroInterno"];
@@ -3186,7 +3393,8 @@ export interface operations {
             /**
              * @description `fora_do_limite`, `conferir_antes` ou `id_em_uso`. Nos dois primeiros nada foi gravado, e o
              *     app repete o envio com o código em `confirmacoes`. Em `fora_do_limite`, `detalhe` traz uma
-             *     frase pronta, com hora local e autor da última dose.
+             *     frase pronta, com hora local e autor da última dose. Em remédio parado, a dose dada a partir
+             *     da hora da parada também volta `fora_do_limite`, com horário ou não, e a frase fala da parada.
              */
             409: {
                 headers: {

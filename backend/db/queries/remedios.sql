@@ -21,7 +21,13 @@ WHERE r.id = sqlc.arg('id') AND r.paciente_id = sqlc.arg('paciente_id')
 SELECT * FROM remedios WHERE id = sqlc.arg('id') AND paciente_id = sqlc.arg('paciente_id');
 
 -- name: RemedioListar :many
-SELECT * FROM remedios WHERE paciente_id = sqlc.arg('paciente_id') ORDER BY lower(nome), id;
+-- Só os em uso. Os parados vêm de `ParadasAbertas`.
+SELECT * FROM remedios m
+WHERE m.paciente_id = sqlc.arg('paciente_id')
+  AND NOT EXISTS (
+    SELECT 1 FROM paradas d
+    WHERE d.paciente_id = m.paciente_id AND d.remedio_id = m.id AND d.voltou_em IS NULL)
+ORDER BY lower(m.nome), m.id;
 
 -- name: RemedioAlterar :one
 UPDATE remedios SET nome = sqlc.arg('nome'), unidade = sqlc.arg('unidade'), via = sqlc.arg('via'),

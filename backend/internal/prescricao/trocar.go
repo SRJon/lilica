@@ -14,6 +14,7 @@ import (
 	"github.com/SRJon/lilica/backend/internal/acesso"
 	"github.com/SRJon/lilica/backend/internal/agenda"
 	"github.com/SRJon/lilica/backend/internal/estoque"
+	"github.com/SRJon/lilica/backend/internal/historico"
 	"github.com/SRJon/lilica/backend/internal/repository"
 	"github.com/SRJon/lilica/backend/internal/web"
 )
@@ -46,12 +47,8 @@ func trocar(ctx context.Context, tx pgx.Tx, m acesso.Membro, prescricao uuid.UUI
 	if err != nil || achou {
 		return l, false, err
 	}
-	// Outra troca pode ter terminado enquanto esta esperava a trava.
-	if atual, err = lerDoCaminho(ctx, tx, m.Paciente, prescricao); err != nil {
+	if atual, err = lerParaTrocar(ctx, tx, atual.Prescricao); err != nil {
 		return l, false, err
-	}
-	if atual.Prescricao.SubstituidaPor != nil {
-		return l, false, web.Falha(http.StatusConflict, "prescricao_desatualizada", "")
 	}
 	nova, err := t.montar(ctx, tx, atual)
 	if err != nil {
@@ -71,8 +68,26 @@ func trocar(ctx context.Context, tx pgx.Tx, m acesso.Membro, prescricao uuid.UUI
 	if err := parar(ctx, tx, atual.Prescricao, t, instante, hoje); err != nil {
 		return l, false, err
 	}
-	l, err = gravar(ctx, tx, m, nova, &atual, t.motivo, instante)
+	l, err = gravar(ctx, tx, m, nova, &atual, t.motivo, instante, historico.Gravar)
 	return l, err == nil, err
+}
+
+// lerParaTrocar relê a prescrição depois da trava, porque outra troca ou outra parada
+// pode ter terminado durante a espera. A encerrada por uma parada só aceita troca se o
+// desfazer a reabriu: depois da volta com dose nova, trocá-la daria dose dupla.
+func lerParaTrocar(ctx context.Context, tx pgx.Tx, p repository.Prescricao) (repository.PrescricaoLerRow, error) {
+	// Vem antes de `prescricao_desatualizada`, porque a parada também encerra a prescrição.
+	if err := recusarParado(ctx, tx, p.PacienteID, p.RemedioID); err != nil {
+		return repository.PrescricaoLerRow{}, err
+	}
+	atual, err := lerDoCaminho(ctx, tx, p.PacienteID, p.ID)
+	if err != nil {
+		return atual, err
+	}
+	if atual.Prescricao.SubstituidaPor != nil || atual.Prescricao.ParadaID != nil {
+		return atual, web.Falha(http.StatusConflict, "prescricao_desatualizada", "")
+	}
+	return atual, nil
 }
 
 // parar encerra a série e marca a atual como substituída. A marca vem antes da

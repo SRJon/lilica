@@ -147,6 +147,9 @@ O ícone anda sem moldura, na cor do texto. Ícone sem rótulo só existe em fec
 | Histórico de alterações | `ClockCounterClockwise` | Conflito | `ArrowsSplit` |
 | Data | `CalendarBlank` | Não enviado | `CloudSlash` |
 | Hora | `Clock` | Anulado | `Prohibit` |
+| Mais (outras telas) | `DotsThreeCircle` | Avisos | `Bell` |
+| Pessoa cuidada | `User` | Aparência | `CircleHalf` |
+| Sair da conta | `SignOut` | | |
 
 Os controles usam outros ícones:
 

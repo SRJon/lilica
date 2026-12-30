@@ -1,6 +1,7 @@
 import * as React from 'react';
-import { AppState } from 'react-native';
+import { AppState, StyleSheet } from 'react-native';
 import * as rn from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SemRede } from '../api/cliente';
 import type { EnvioNaFila } from '../api/fila';
@@ -47,6 +48,14 @@ jest.mock('../api/cliente', () => ({
 }));
 jest.mock('../api/sessao', () => ({ usarSessao: () => ({ estado: 'dentro', eu: { usuario: { id: 'bia' } } }) }));
 jest.mock('../api/fila', () => ({ usarFila: () => mockFila, enviar: (envio: unknown) => mockEnviar(envio) }));
+const mockPush = { situacao: jest.fn(), registrar: jest.fn(), instalar: false };
+jest.mock('../push/registrar', () => ({
+  situacaoDosAvisos: () => mockPush.situacao(),
+  registrarAparelho: () => mockPush.registrar(),
+  desligarAparelho: jest.fn(),
+  retomarRegistro: jest.fn(async () => undefined),
+  precisaInstalar: () => mockPush.instalar,
+}));
 jest.mock('../api/uuid', () => ({ novoId: () => 'id-novo' }));
 
 jest.mock('react-native/Libraries/Utilities/useColorScheme', () => ({
@@ -65,6 +74,13 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
 // 14h30 em São Paulo.
 const AGORA = '2026-12-22T17:30:00Z';
 const ANA = { id: 'ana', nome: 'Ana' };
+const PARADO_EM = '2026-12-22T13:05:00Z';
+// Parada de quem: o que o servidor manda em /remedios, com o prazo do desfazer.
+const parado = (id: string, nome: string, paradoEm: string, mais: object = {}) => ({
+  id,
+  nome,
+  parada: { id: `par-${id}`, autor: ANA, parado_em: paradoEm, motivo: 'O tratamento acabou', desfazer_ate: '2026-12-23T17:30:00Z', ...mais },
+});
 const plantaoDe = (cuidadora: { id: string; nome: string }, inicio = '2026-12-22T10:00:00Z') => ({ id: 'pl-1', cuidadora, inicio, fim: null });
 
 function dose(remedio_nome: string, hora: string, situacao: string, mais: object = {}) {
@@ -102,6 +118,8 @@ let doses: object[];
 let seNecessario: object[];
 let dosesDeOntem: object[] | 'falha' | 'esperando';
 let plantao: object | null;
+// 'falha' simula o /remedios fora do ar; undefined simula o servidor de antes, sem o campo.
+let parados: object[] | 'falha' | undefined;
 let cliente: QueryClient;
 
 // A conta fecha: os recados sabem, e a guarda desmonta a tela.
@@ -129,9 +147,15 @@ beforeEach(() => {
   mockPaciente.papel = 'cuidadora';
   mockFila = { pendentes: [], repetir: jest.fn(async () => undefined), descartar: jest.fn() };
   mockRoteador.push.mockReset();
+  mockPush.situacao.mockReset().mockResolvedValue('ativo');
+  mockPush.registrar.mockReset();
+  mockPush.instalar = false;
+  jest.mocked(AsyncStorage.getItem).mockReset().mockResolvedValue(null);
+  jest.mocked(AsyncStorage.setItem).mockReset().mockResolvedValue(undefined);
   plantao = plantaoDe(ANA);
   seNecessario = [];
   dosesDeOntem = [];
+  parados = [];
   alergias = '';
   mockEnviar.mockReset().mockResolvedValue('gravado');
   doses = [
@@ -148,6 +172,10 @@ beforeEach(() => {
       return { dia: '2026-12-21', doses: dosesDeOntem, se_necessario: [] };
     }
     if (rota.includes('/doses')) return { dia: '2026-12-22', doses, se_necessario: seNecessario };
+    if (rota.endsWith('/remedios')) {
+      if (parados === 'falha') throw new Error('falhou');
+      return { itens: [], ...(parados ? { parados } : {}) };
+    }
     if (rota.endsWith('/plantao')) return plantao;
     return { nome: 'Dona Lúcia', alergias };
   });
@@ -184,6 +212,99 @@ describe('Hoje', () => {
     expect(rn.screen.getAllByTestId('aviso-atraso')).toHaveLength(1);
     expect(rn.screen.getByText('Era às 8h. 1 comprimido. Outras 2 doses também estão atrasadas.')).toBeTruthy();
     expect(rn.screen.getByText('Nenhuma outra dose hoje')).toBeTruthy();
+  });
+
+  describe('convite dos avisos', () => {
+    const TITULO = 'Receba o lembrete na hora da dose';
+    const CHAVE = 'lilica.avisos.convite.adiado';
+    const DIA_MS = 86_400_000;
+    const adiadoHa = (ms: number) =>
+      jest.mocked(AsyncStorage.getItem).mockImplementation(async (chave) => (chave === CHAVE ? new Date(Date.parse(AGORA) - ms).toISOString() : null));
+    const tocar = (name: string) => rn.fireEvent.press(rn.screen.getByRole('button', { name }));
+    const abrir = async () => {
+      await montar();
+      await rn.screen.findByTestId('hoje-proxima-dose');
+      await rn.act(async () => undefined);
+    };
+
+    it('aparelho que não recebe: aparece abaixo da atrasada e da próxima, e só pede a permissão no toque', async () => {
+      mockPush.situacao.mockResolvedValue('pedir');
+      mockPush.registrar.mockImplementation(async () => {
+        mockPush.situacao.mockResolvedValue('ativo');
+        return 'ativo';
+      });
+      await abrir();
+      const ordem = JSON.stringify(rn.screen.toJSON());
+      expect(ordem.indexOf('hoje-atrasadas')).toBeLessThan(ordem.indexOf('hoje-proxima-dose'));
+      expect(ordem.indexOf('hoje-proxima-dose')).toBeLessThan(ordem.indexOf(TITULO));
+      expect(mockPush.registrar).not.toHaveBeenCalled();
+      await tocar('Ligar avisos');
+      expect(mockPush.registrar).toHaveBeenCalledTimes(1);
+      expect(rn.screen.queryByText(TITULO)).toBeNull();
+      expect(rn.screen.getByText('Avisos ligados neste aparelho')).toBeTruthy();
+    });
+
+    it.each(['ativo', 'pendente', 'indisponivel'])('%s: sem convite', async (situacao) => {
+      mockPush.situacao.mockResolvedValue(situacao);
+      await abrir();
+      expect(rn.screen.queryByText(TITULO)).toBeNull();
+    });
+
+    it('ligar que falha: o convite fica, com o motivo', async () => {
+      mockPush.situacao.mockResolvedValueOnce('pedir').mockResolvedValue('pendente');
+      mockPush.registrar.mockResolvedValue('indisponivel');
+      await abrir();
+      await tocar('Ligar avisos');
+      expect(rn.screen.getByText('Não deu para ligar agora. Confira a internet e tente de novo.')).toBeTruthy();
+      expect(rn.screen.getByRole('button', { name: 'Ligar avisos' })).toBeTruthy();
+      expect(rn.screen.queryByText('Avisos ligados neste aparelho')).toBeNull();
+    });
+
+    it('bloqueado: mostra os passos, sem o botão que não funciona', async () => {
+      mockPush.situacao.mockResolvedValue('negado');
+      await abrir();
+      expect(rn.screen.getByText('1. Abra as configurações do aparelho.')).toBeTruthy();
+      expect(rn.screen.queryByRole('button', { name: 'Ligar avisos' })).toBeNull();
+      expect(rn.screen.getByRole('button', { name: 'Agora não' })).toBeTruthy();
+    });
+
+    it('iPhone sem instalar: mostra como instalar', async () => {
+      mockPush.situacao.mockResolvedValue('indisponivel');
+      mockPush.instalar = true;
+      await abrir();
+      expect(rn.screen.getByText('2. Escolha Adicionar à Tela de Início.')).toBeTruthy();
+    });
+
+    it('Agora não: esconde, guarda o momento e diz onde ligar depois', async () => {
+      mockPush.situacao.mockResolvedValue('pedir');
+      await abrir();
+      await tocar('Agora não');
+      expect(rn.screen.queryByText(TITULO)).toBeNull();
+      expect(AsyncStorage.setItem).toHaveBeenCalledWith(CHAVE, expect.stringMatching(/^2026-12-22T17:30/));
+      expect(rn.screen.getByText('Para ligar depois, abra Mais e toque em Avisos')).toBeTruthy();
+      expect(mockPush.registrar).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['7 dias menos um minuto', 7 * DIA_MS - 60_000, false],
+      ['7 dias', 7 * DIA_MS, true],
+      ['relógio do aparelho voltou no tempo', -30 * DIA_MS, true],
+    ])('adiado há %s', async (_caso, ha, aparece) => {
+      adiadoHa(ha);
+      mockPush.situacao.mockResolvedValue('pedir');
+      await abrir();
+      expect(rn.screen.queryByText(TITULO) !== null).toBe(aparece);
+    });
+
+    it('ligou em Mais: na volta à Hoje, o convite sai', async () => {
+      mockPush.situacao.mockResolvedValue('pedir');
+      await abrir();
+      expect(rn.screen.getByText(TITULO)).toBeTruthy();
+      await rn.act(async () => mockFoco.sair());
+      mockPush.situacao.mockResolvedValue('ativo');
+      await rn.act(async () => mockFoco.entrar());
+      expect(rn.screen.queryByText(TITULO)).toBeNull();
+    });
   });
 
   describe('dose com envio na fila', () => {
@@ -487,6 +608,7 @@ describe('Hoje', () => {
     await montar();
     const proxima = await rn.screen.findByTestId('hoje-proxima-dose');
     expect(rn.within(proxima).getByText('Conferir antes de dar')).toBeTruthy();
+    expect(rn.within(proxima).getByText('Chegou um registro de antes da mudança de dose ou horário.')).toBeTruthy();
     expect(rn.screen.getByRole('button', { name: 'Noite: conferir' })).toBeTruthy();
   });
 
@@ -550,7 +672,9 @@ describe('Hoje', () => {
     await rn.act(async () => jest.advanceTimersByTime(60_000));
     expect(consultasDe('/doses?dia=2026-12-22')).toBe(2);
     expect(consultasDe('/plantao')).toBe(2);
-    const aoMudar = assinar.mock.calls.filter(([evento]) => evento === 'change').at(-1)?.[1] as (estado: string) => void;
+    // A tela e o convite dos avisos escutam a volta ao app.
+    const ouvintes = assinar.mock.calls.filter(([evento]) => evento === 'change').map(([, ouvinte]) => ouvinte as (estado: string) => void);
+    const aoMudar = (estado: string) => ouvintes.forEach((ouvinte) => ouvinte(estado));
     await rn.act(async () => aoMudar('background'));
     expect(consultasDe('/doses?dia=2026-12-22')).toBe(2);
     await rn.act(async () => aoMudar('active'));
@@ -830,6 +954,83 @@ describe('Hoje', () => {
     await rn.act(async () => jest.advanceTimersByTime(60_000));
     expect(rn.screen.getByText('Quarta, 23 de dezembro')).toBeTruthy();
     expect(consultasDe('/doses?dia=2026-12-23')).toBe(1);
+  });
+});
+
+describe('remédio parado', () => {
+  it('linha: mostra o nome, quando parou e por quem, e abre a ficha do remédio', async () => {
+    parados = [parado('rem-losartana', 'Losartana 50 mg', PARADO_EM)];
+    await montar();
+    const linha = await rn.screen.findByTestId('hoje-parado');
+    expect(rn.within(linha).getByText('Losartana 50 mg parou de ser usado')).toBeTruthy();
+    expect(rn.within(linha).getByText('Às 10h05, por Ana')).toBeTruthy();
+    expect(StyleSheet.flatten(linha.props.style).minHeight).toBeGreaterThanOrEqual(48);
+    await rn.fireEvent.press(rn.screen.getByRole('button', { name: 'Losartana 50 mg parou de ser usado. Às 10h05, por Ana' }));
+    expect(mockRoteador.push).toHaveBeenCalledWith('/remedios/rem-losartana');
+  });
+
+  it('dois parados: o mais recente fica em cima', async () => {
+    parados = [parado('rem-calcio', 'Cálcio 600 mg', '2026-12-22T12:00:00Z'), parado('rem-losartana', 'Losartana 50 mg', PARADO_EM)];
+    await montar();
+    const linhas = await rn.screen.findAllByTestId('hoje-parado');
+    expect(linhas).toHaveLength(2);
+    expect(rn.within(linhas[0]).getByText('Losartana 50 mg parou de ser usado')).toBeTruthy();
+    expect(rn.within(linhas[1]).getByText('Cálcio 600 mg parou de ser usado')).toBeTruthy();
+  });
+
+  it('some quando o prazo do desfazer passa, sem sair da tela', async () => {
+    parados = [parado('rem-losartana', 'Losartana 50 mg', PARADO_EM, { desfazer_ate: '2026-12-22T17:30:30Z' })];
+    await montar();
+    await rn.screen.findByTestId('hoje-parado');
+    await rn.act(async () => jest.advanceTimersByTime(60_000));
+    expect(rn.screen.queryByTestId('hoje-parado')).toBeNull();
+  });
+
+  it('aparece sem sair da tela quando outra pessoa para o remédio', async () => {
+    parados = [];
+    await montar();
+    await rn.screen.findByTestId('hoje-proxima-dose');
+    expect(rn.screen.queryByTestId('hoje-parado')).toBeNull();
+    parados = [parado('rem-losartana', 'Losartana 50 mg', PARADO_EM)];
+    await rn.act(async () => jest.advanceTimersByTime(60_000));
+    expect(await rn.screen.findByTestId('hoje-parado')).toBeTruthy();
+  });
+
+  it('consulta com falha: a tela segue com as doses e sem a linha', async () => {
+    parados = 'falha';
+    await montar();
+    expect(await rn.screen.findByTestId('hoje-proxima-dose')).toBeTruthy();
+    expect(rn.screen.queryByTestId('hoje-parado')).toBeNull();
+  });
+
+  it('servidor sem o campo parados: a tela abre sem a linha', async () => {
+    parados = undefined;
+    await montar();
+    expect(await rn.screen.findByTestId('hoje-proxima-dose')).toBeTruthy();
+    expect(rn.screen.queryByTestId('hoje-parado')).toBeNull();
+  });
+
+  it('conferir antes por parada: a explicação diz que o remédio estava parado', async () => {
+    doses = [dose('Metoprolol 25 mg', '23:00', 'conferir_antes', { conferir_por: 'parada' })];
+    await montar();
+    const proxima = await rn.screen.findByTestId('hoje-proxima-dose');
+    expect(rn.within(proxima).getByText('Conferir antes de dar')).toBeTruthy();
+    expect(rn.within(proxima).getByText('O remédio estava parado neste horário. Confira antes de dar.')).toBeTruthy();
+    expect(rn.within(proxima).queryByText('Chegou um registro de antes da mudança de dose ou horário.')).toBeNull();
+  });
+
+  it('conferir antes por parada, já vencida: o aviso diz que o remédio estava parado', async () => {
+    doses = [dose('Metoprolol 25 mg', '11:00', 'conferir_antes', { conferir_por: 'parada' })];
+    await montar();
+    const aviso = await rn.screen.findByTestId('hoje-atrasadas');
+    expect(rn.within(aviso).getByText(/O remédio estava parado neste horário\. Confira antes de dar\./)).toBeTruthy();
+  });
+
+  it('conferir antes por mudança: a explicação continua a de mudança de dose', async () => {
+    doses = [dose('Metoprolol 25 mg', '23:00', 'conferir_antes', { conferir_por: 'mudanca' })];
+    await montar();
+    const proxima = await rn.screen.findByTestId('hoje-proxima-dose');
+    expect(rn.within(proxima).getByText('Chegou um registro de antes da mudança de dose ou horário.')).toBeTruthy();
   });
 });
 

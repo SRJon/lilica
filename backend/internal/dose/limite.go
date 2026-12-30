@@ -119,6 +119,25 @@ func conferirLimite(ctx context.Context, tx pgx.Tx, m acesso.Membro, e Entrada, 
 	return true, nil
 }
 
+// conferirParada diz se a dose foi dada com o remédio parado. Na hora, ela só passa
+// confirmada (RF-43). Pela fila, entra marcada (RF-42). A recusada e a não dada não têm o
+// que perguntar.
+func conferirParada(e Entrada, a alcance, fuso *time.Location) (fora bool, err error) {
+	if e.Resultado != Dada || a.parada == nil {
+		return false, nil
+	}
+	if e.Origem != Fila && !slices.Contains(e.Confirmacoes, ForaDoLimite) {
+		return false, web.Falha(http.StatusConflict, "fora_do_limite", fraseDaParada(*a.parada, fuso))
+	}
+	return true, nil
+}
+
+// fraseDaParada leva nome e hora, como fraseDaUltima, e vai só na resposta.
+func fraseDaParada(d repository.ParadasDoPeriodoRow, fuso *time.Location) string {
+	quando := d.Parada.ParadoEm.In(fuso)
+	return fmt.Sprintf("Este remédio parou de ser usado às %dh%02d, por %s.", quando.Hour(), quando.Minute(), d.AutorNome)
+}
+
 // fraseDaUltima leva nome e hora. Vai só na resposta, nunca no log.
 func fraseDaUltima(l repository.DoseDadasDesdeRow, fuso *time.Location) string {
 	quando := l.OcorridoEm.In(fuso)

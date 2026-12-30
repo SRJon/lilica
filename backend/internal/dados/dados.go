@@ -42,6 +42,7 @@ var tabelas = []tabela{
 	{"notificacoes", (*repository.Queries).DadosExportarNotificacoes, (*repository.Queries).DadosApagarNotificacoes},
 	{"convites", (*repository.Queries).DadosExportarConvites, (*repository.Queries).DadosApagarConvites},
 	{"prescricoes", (*repository.Queries).DadosExportarPrescricoes, (*repository.Queries).DadosApagarPrescricoes},
+	{"paradas", (*repository.Queries).DadosExportarParadas, (*repository.Queries).DadosApagarParadas},
 	{"remedios", (*repository.Queries).DadosExportarRemedios, (*repository.Queries).DadosApagarRemedios},
 	{"membros", (*repository.Queries).DadosExportarMembros, (*repository.Queries).DadosApagarMembros},
 	{"pacientes", (*repository.Queries).DadosExportarPaciente, (*repository.Queries).DadosApagarPaciente},
