@@ -159,12 +159,11 @@ function criarLink({ estado }) {
 
 function fraseDaParada(estado, { parado_em, autor }) {
   const partes = new Intl.DateTimeFormat('pt-BR', {
-    timeZone: FUSO, day: '2-digit', month: '2-digit', hour: 'numeric', minute: '2-digit', hourCycle: 'h23',
+    timeZone: FUSO, day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(new Date(parado_em));
   const ler = (tipo) => partes.find(({ type }) => type === tipo).value;
-  const dia = `${ler('day')}/${ler('month')}`;
-  const outroDia = dia !== estado.relogio.hoje.slice(5).split('-').reverse().join('/');
-  return `Este remédio parou de ser usado ${outroDia ? `em ${dia} ` : ''}às ${Number(ler('hour'))}h${ler('minute')}, por ${autor.nome}.`;
+  const outroDia = new Intl.DateTimeFormat('en-CA', { timeZone: FUSO }).format(new Date(parado_em)) !== estado.relogio.hoje;
+  return `Este remédio parou de ser usado ${outroDia ? `em ${ler('day')} de ${ler('month')}, ` : ''}às ${Number(ler('hour'))}h${ler('minute')}, por ${autor.nome}.`;
 }
 
 function conferirParada(estado, corpo, remedio) {

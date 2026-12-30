@@ -417,6 +417,8 @@ export interface paths {
          * @description Encerra na hora as prescrições em vigor e as futuras. Nenhuma dose sem registro do remédio
          *     volta à lista ou aos avisos. A reposição em curso fica dispensada, e o saldo não muda. A equipe
          *     recebe um push. Não existe envio pela fila. Remédio já parado devolve 200 com a ficha atual.
+         *     Repetir o `id` também devolve 200 com a ficha atual, sem gravar nada, mesmo com outro motivo ou
+         *     com o remédio já de volta ao uso. A ficha diz se ele está parado.
          */
         post: operations["pararRemedio"];
         delete?: never;
@@ -989,7 +991,7 @@ export interface components {
             mensagem: string;
             /**
              * @description Em `entrada_invalida`, o nome do campo. Em `fora_do_limite`, a frase com hora e autor da
-             *     última dose ou da parada. Nos outros códigos, vazio.
+             *     última dose, da parada, ou das duas. Nos outros códigos, vazio.
              */
             detalhe: string;
         };
@@ -3395,6 +3397,8 @@ export interface operations {
              *     app repete o envio com o código em `confirmacoes`. Em `fora_do_limite`, `detalhe` traz uma
              *     frase pronta, com hora local e autor da última dose. Em remédio parado, a dose dada a partir
              *     da hora da parada também volta `fora_do_limite`, com horário ou não, e a frase fala da parada.
+             *     Ela diz o dia quando a parada não foi hoje. Se a dose só se necessário também fere o
+             *     intervalo ou o máximo do dia, `detalhe` traz as duas frases, e uma confirmação vale para as duas.
              */
             409: {
                 headers: {

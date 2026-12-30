@@ -13,11 +13,12 @@ import (
 	"github.com/SRJon/lilica/backend/internal/acesso"
 	"github.com/SRJon/lilica/backend/internal/banco"
 	"github.com/SRJon/lilica/backend/internal/dose"
+	"github.com/SRJon/lilica/backend/internal/parada"
 	"github.com/SRJon/lilica/backend/internal/repository"
 	"github.com/SRJon/lilica/backend/internal/web"
 )
 
-// Rotas lista as rotas de cadastro, lista, ficha e alteração de remédio, e a de desfazer a parada.
+// Rotas lista as rotas de cadastro, lista, ficha e alteração de remédio, e as de parar e desfazer a parada.
 func Rotas(pool *pgxpool.Pool) []web.Rota {
 	const base = "/api/pacientes/{paciente}/remedios"
 	papeis := []string{"responsavel", "cuidadora"}
@@ -26,6 +27,7 @@ func Rotas(pool *pgxpool.Pool) []web.Rota {
 		{Metodo: http.MethodPost, Padrao: base, Papeis: papeis, Handler: postRemedio(pool)},
 		{Metodo: http.MethodGet, Padrao: base + "/{remedio}", Papeis: papeis, Handler: getFicha(pool)},
 		{Metodo: http.MethodPut, Padrao: base + "/{remedio}", Papeis: papeis, Handler: putRemedio(pool)},
+		{Metodo: http.MethodPost, Padrao: base + "/{remedio}/paradas", Papeis: papeis, Handler: postParada(pool)},
 		{Metodo: http.MethodPost, Padrao: base + "/{remedio}/paradas/{parada}/desfazer", Papeis: papeis, Handler: postDesfazer(pool)},
 	}
 }
@@ -252,6 +254,30 @@ func putRemedio(pool *pgxpool.Pool) web.Handler {
 		return responderFicha(w, r, pool, func(tx pgx.Tx, m acesso.Membro, agora time.Time) (repository.Remedio, int, error) {
 			alterado, err := alterar(r.Context(), tx, m, id, c, entrada.Motivo, agora)
 			return alterado, http.StatusOK, err
+		})
+	}
+}
+
+func postParada(pool *pgxpool.Pool) web.Handler {
+	return func(w http.ResponseWriter, r *http.Request) error {
+		id, err := uuid.Parse(r.PathValue("remedio"))
+		if err != nil {
+			return naoEncontrado()
+		}
+		var entrada novaParada
+		if err := web.LerJSON(r, &entrada); err != nil {
+			return err
+		}
+		if entrada.ID == uuid.Nil {
+			return invalido("id")
+		}
+		pedido := parada.Pedido{ID: entrada.ID, Remedio: id, Motivo: entrada.Motivo}
+		return responderFicha(w, r, pool, func(tx pgx.Tx, m acesso.Membro, _ time.Time) (repository.Remedio, int, error) {
+			parado, nova, err := parar(r.Context(), tx, m, pedido)
+			if nova {
+				return parado, http.StatusCreated, err
+			}
+			return parado, http.StatusOK, err
 		})
 	}
 }

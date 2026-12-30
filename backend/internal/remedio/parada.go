@@ -36,6 +36,12 @@ type remedioParado struct {
 	Parada resumoDaParada `json:"parada"`
 }
 
+// novaParada é o esquema `NovaParada` do contrato. O motivo é do historico.
+type novaParada struct {
+	ID     uuid.UUID `json:"id"`
+	Motivo string    `json:"motivo"`
+}
+
 // desfazerParada é o esquema `DesfazerParada` do contrato.
 type desfazerParada struct {
 	ConfirmaNome bool `json:"confirma_nome"`
@@ -78,6 +84,16 @@ func lerParada(ctx context.Context, tx pgx.Tx, m acesso.Membro, remedio uuid.UUI
 		p.Prescricoes = append(p.Prescricoes, prescricaoDe(repository.RemedioPrescricoesRow(l)))
 	}
 	return p, nil
+}
+
+// parar devolve `nova` falso quando nada foi gravado: o pedido é repetido, ou o remédio já
+// estava parado.
+func parar(ctx context.Context, tx pgx.Tx, m acesso.Membro, p parada.Pedido) (r repository.Remedio, nova bool, err error) {
+	if nova, err = parada.Parar(ctx, tx, m, p, time.Now); err != nil {
+		return r, false, err
+	}
+	r, err = ler(ctx, tx, m, p.Remedio)
+	return r, nova, err
 }
 
 // desfazer passa o relógio, e não a hora do pedido: o prazo conta depois da trava.

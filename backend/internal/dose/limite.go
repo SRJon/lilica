@@ -86,14 +86,41 @@ func quantidadeValida(q *decimal.Decimal) bool {
 	return q != nil && q.IsPositive() && !q.GreaterThan(maiorQuantidade) && q.Equal(q.Truncate(casasDaQuantidade))
 }
 
-// conferirLimite diz se a dose só se necessário fere o intervalo ou o máximo do dia.
-// Na hora, ela só passa confirmada (RF-22). Pela fila, o fato já ocorreu, e recusar
-// esconderia a dose (RF-31). Quem chama já travou o remédio: a segunda de duas doses
-// simultâneas vê a primeira.
-func conferirLimite(ctx context.Context, tx pgx.Tx, m acesso.Membro, e Entrada, remedio uuid.UUID, p agenda.Prescricao) (fora bool, err error) {
+// conferirForaDoLimite diz se a dose foi dada com o remédio parado, ou se a só se
+// necessário fere o intervalo ou o máximo do dia. Na hora, ela só passa confirmada (RF-22 e
+// RF-43). A confirmação é uma só, então a pergunta traz todos os fatos que ela libera. Pela
+// fila, o fato já ocorreu, e recusar esconderia a dose (RF-31 e RF-42). A recusada e a não
+// dada não têm o que perguntar.
+func conferirForaDoLimite(ctx context.Context, tx pgx.Tx, m acesso.Membro, e Entrada, a alcance, remedio uuid.UUID, p agenda.Prescricao, agora time.Time) (fora bool, err error) {
 	if e.Resultado != Dada {
 		return false, nil
 	}
+	frases := []string{}
+	if a.parada != nil {
+		frases = append(frases, fraseDaParada(*a.parada, agora, m.Fuso))
+	}
+	if p.Tipo == agenda.SeNecessario {
+		ultima, err := limiteFerido(ctx, tx, m, e, remedio, p)
+		if err != nil {
+			return false, err
+		}
+		if ultima != nil {
+			frases = append(frases, fraseDaUltima(*ultima, m.Fuso))
+		}
+	}
+	if len(frases) == 0 {
+		return false, nil
+	}
+	if e.Origem != Fila && !slices.Contains(e.Confirmacoes, ForaDoLimite) {
+		return false, web.Falha(http.StatusConflict, "fora_do_limite", strings.Join(frases, " "))
+	}
+	return true, nil
+}
+
+// limiteFerido devolve a última dose dada quando a nova fere o intervalo ou o máximo do
+// dia, ou nulo. Quem chama já travou o remédio: a segunda de duas doses simultâneas vê a
+// primeira.
+func limiteFerido(ctx context.Context, tx pgx.Tx, m acesso.Membro, e Entrada, remedio uuid.UUID, p agenda.Prescricao) (*repository.DoseDadasDesdeRow, error) {
 	// O dia inteiro e o intervalo antes dele: a dose da noite anterior também conta.
 	desde, _ := limites(diaCivil(e.OcorridoEm, m.Fuso), m.Fuso)
 	if antes := e.OcorridoEm.Add(-p.IntervaloMinimo); antes.Before(desde) {
@@ -103,39 +130,33 @@ func conferirLimite(ctx context.Context, tx pgx.Tx, m acesso.Membro, e Entrada, 
 		PacienteID: m.Paciente, RemedioID: remedio, Desde: desde,
 	})
 	if err != nil {
-		return false, fmt.Errorf("ler as doses dadas para o limite: %w", err)
+		return nil, fmt.Errorf("ler as doses dadas para o limite: %w", err)
 	}
 	dadas := make([]time.Time, 0, len(linhas))
 	for _, l := range linhas {
 		dadas = append(dadas, l.OcorridoEm)
 	}
 	if !agenda.ForaDoLimite(p, dadas, e.OcorridoEm, m.Fuso) {
-		return false, nil
+		return nil, nil
 	}
-	if e.Origem != Fila && !slices.Contains(e.Confirmacoes, ForaDoLimite) {
-		// Fora do limite há sempre uma dose dada, e a primeira linha é a última dose.
-		return false, web.Falha(http.StatusConflict, "fora_do_limite", fraseDaUltima(linhas[0], m.Fuso))
-	}
-	return true, nil
+	// Fora do limite há sempre uma dose dada, e a primeira linha é a última dose.
+	return &linhas[0], nil
 }
 
-// conferirParada diz se a dose foi dada com o remédio parado. Na hora, ela só passa
-// confirmada (RF-43). Pela fila, entra marcada (RF-42). A recusada e a não dada não têm o
-// que perguntar.
-func conferirParada(e Entrada, a alcance, fuso *time.Location) (fora bool, err error) {
-	if e.Resultado != Dada || a.parada == nil {
-		return false, nil
-	}
-	if e.Origem != Fila && !slices.Contains(e.Confirmacoes, ForaDoLimite) {
-		return false, web.Falha(http.StatusConflict, "fora_do_limite", fraseDaParada(*a.parada, fuso))
-	}
-	return true, nil
+var meses = [...]string{
+	"janeiro", "fevereiro", "março", "abril", "maio", "junho",
+	"julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
 }
 
-// fraseDaParada leva nome e hora, como fraseDaUltima, e vai só na resposta.
-func fraseDaParada(d repository.ParadasDoPeriodoRow, fuso *time.Location) string {
+// fraseDaParada leva nome e hora, como fraseDaUltima, e vai só na resposta. O dia só entra
+// quando a parada não foi hoje.
+func fraseDaParada(d repository.ParadasDoPeriodoRow, agora time.Time, fuso *time.Location) string {
 	quando := d.Parada.ParadoEm.In(fuso)
-	return fmt.Sprintf("Este remédio parou de ser usado às %dh%02d, por %s.", quando.Hour(), quando.Minute(), d.AutorNome)
+	dia := ""
+	if !diaCivil(quando, fuso).Equal(diaCivil(agora, fuso)) {
+		dia = fmt.Sprintf("em %d de %s, ", quando.Day(), meses[quando.Month()-1])
+	}
+	return fmt.Sprintf("Este remédio parou de ser usado %sàs %dh%02d, por %s.", dia, quando.Hour(), quando.Minute(), d.AutorNome)
 }
 
 // fraseDaUltima leva nome e hora. Vai só na resposta, nunca no log.

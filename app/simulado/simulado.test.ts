@@ -510,6 +510,9 @@ test('parar e voltar: cada 409 da spec', async () => {
   expect([tarde.status, tarde.corpo.codigo]).toEqual([409, 'remedio_em_uso']);
   const recusa = await pedir(porta, 'POST', doPaciente('/doses'), { cenario, corpo: naHora });
   expect(recusa.corpo.detalhe).toMatch(/^Este remédio parou de ser usado às \d{1,2}h\d{2}, por .+\.$/);
+  const antiga = (await ler(porta, `/remedios/${CALCIO}`, cenario)).parada.prescricoes[0].id;
+  const outroDia = await pedir(porta, 'POST', doPaciente('/doses'), { cenario, corpo: { ...naHora, prescricao_id: antiga } });
+  expect(outroDia.corpo.detalhe).toMatch(/^Este remédio parou de ser usado em \d{1,2} de [a-zç]+, às \d{1,2}h\d{2}, por .+\.$/);
   const parou = await pedir(porta, 'POST', doPaciente(`/remedios/${INSULINA}/paradas`), { corpo: { id: PACIENTE, motivo: 'Tratamento acabou' } });
   expect([parou.corpo.parada.id, parou.corpo.parada.motivo, parou.corpo.prescricoes]).toEqual([PACIENTE, 'Tratamento acabou', []]);
 });

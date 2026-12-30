@@ -109,14 +109,10 @@ func registrar(ctx context.Context, tx pgx.Tx, m acesso.Membro, e Entrada, agora
 	if c.quantidade, err = conferirPrescricao(e, regra, remedio.Via, m.Fuso); err != nil {
 		return Resultado{}, err
 	}
-	if c.foraDoLimite, err = conferirParada(e, a, m.Fuso); err != nil {
+	if c.foraDoLimite, err = conferirForaDoLimite(ctx, tx, m, e, a, remedio.ID, regra, agora); err != nil {
 		return Resultado{}, err
 	}
-	if regra.Tipo == agenda.SeNecessario {
-		var fora bool
-		fora, err = conferirLimite(ctx, tx, m, e, remedio.ID, regra)
-		c.foraDoLimite = c.foraDoLimite || fora
-	} else {
+	if regra.Tipo != agenda.SeNecessario {
 		c.relatos, c.semConferir, err = conferirDose(ctx, tx, m, e, agora)
 	}
 	if err != nil {

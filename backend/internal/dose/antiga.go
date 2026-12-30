@@ -20,7 +20,7 @@ import (
 // na prescrição antiga, e recusar a dose dela deixaria a equipe dar de novo. Por isso,
 // pela fila, a substituída vale como se não tivesse sido trocada, até o último dia que a
 // pessoa informou (RF-32). A que uma parada encerrou vale até esse mesmo dia, também na
-// hora: a pergunta sobre a parada fica com conferirParada (RF-42). A que terminou sem
+// hora: a pergunta sobre a parada fica com conferirForaDoLimite (RF-42). A que terminou sem
 // parada e sem outra no lugar não tem essa saída.
 // Fora desses casos, a encerrada só vale para a dose de dia anterior, que DoDia ainda lista.
 func regraDoEnvio(p repository.Prescricao, e Entrada, fuso *time.Location) (agenda.Prescricao, error) {

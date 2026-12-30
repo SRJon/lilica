@@ -293,6 +293,9 @@ var corpos = map[string]func(cenario) any{
 	"PUT " + doPaciente + "/remedios/{remedio}": func(cenario) any {
 		return dadosDoRemedio(objeto{"motivo": "Caixa nova", "validade_aberto_dias": nil, "prazo_aviso_dias": 10, "saldo_minimo_doses": nil})
 	},
+	"POST " + doPaciente + "/remedios/{remedio}/paradas": func(cenario) any {
+		return objeto{"id": uuid.NewString(), "motivo": "O tratamento acabou"}
+	},
 	"POST " + doPaciente + "/remedios/{remedio}/paradas/{parada}/desfazer": func(cenario) any { return objeto{} },
 	"POST " + doPaciente + "/remedios/{remedio}/prescricoes":               func(cenario) any { return regraFixa(nil) },
 	"POST " + doPaciente + "/prescricoes/{prescricao}/alterar": func(cenario) any {

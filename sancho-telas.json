@@ -441,6 +441,20 @@
         "[data-testid=\"hoje-plantao\"]",
         "[data-testid=\"hoje-parado\"]"
       ]
+    },
+    "remedio-parar": {
+      "rota": "/remedios/22222222-2222-4222-8222-222222222222/parar",
+      "papel": "parar de usar um remédio",
+      "esperar": "[data-testid=\"remedio-parar-doses\"]",
+      "acao_principal": [
+        "[data-testid=\"remedio-parar-acao\"]"
+      ],
+      "primeira_dobra": [
+        "[data-testid=\"remedio-parar-doses\"]"
+      ],
+      "essencial": [
+        "[data-testid=\"remedio-parar-doses\"]"
+      ]
     }
   }
 }

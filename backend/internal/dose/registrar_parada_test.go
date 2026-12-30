@@ -233,9 +233,43 @@ func TestNaHoraDepois(t *testing.T) { // RF-43
 		c, _ := cenarioDeParada(t, pool)
 		p := c.criada(t, c.seNecessario(t, -3), em(-3, 6, 0))
 		c.parar(t, em(0, 10, 5))
-		// A dose também fere o intervalo, e a parada pergunta primeiro.
-		c.relatar(t, relato{prescricao: p, ocorrido: em(0, 9, 0)})
 		exigir(t, c, avulsa(p, em(0, 11, 0)), "10h05")
+	})
+	// Uma confirmação só libera os dois fatos, então a pergunta traz os dois.
+	t.Run("só se necessário, com o intervalo ferido", func(t *testing.T) {
+		c, _ := cenarioDeParada(t, pool)
+		p := c.criada(t, c.seNecessario(t, -3), em(-3, 6, 0))
+		c.relatar(t, relato{prescricao: p, ocorrido: em(0, 9, 0)})
+		c.parar(t, em(0, 10, 5))
+		e := avulsa(p, em(0, 11, 0))
+		c.recusar(t, c.cuidadora(0), e, 409, "fora_do_limite", frase("10h05")+" Última dose em 02/03 às 9h00, por Cuidadora Um.")
+		c.registrar(t, c.cuidadora(0), confirmada(e))
+		c.exigirMarca(t, e.ID, c.Responsavel)
+	})
+	t.Run("só se necessário, com o máximo do dia ferido", func(t *testing.T) {
+		c, _ := cenarioDeParada(t, pool)
+		p := c.criada(t, c.seNecessario(t, -3), em(-3, 6, 0))
+		c.executar(t, `UPDATE prescricoes SET intervalo_minimo_min = 60, maximo_dia = 1 WHERE id = $1`, p)
+		c.relatar(t, relato{prescricao: p, ocorrido: em(0, 1, 0)})
+		c.parar(t, em(0, 10, 5))
+		c.recusar(t, c.cuidadora(0), avulsa(p, em(0, 11, 0)), 409, "fora_do_limite",
+			frase("10h05")+" Última dose em 02/03 às 1h00, por Cuidadora Um.")
+	})
+	// O dia é o do fuso da família: 23h30 em São Paulo já é outro dia em UTC.
+	t.Run("parada de outro dia", func(t *testing.T) {
+		for _, caso := range []struct {
+			parou  time.Time
+			quando string
+		}{
+			{em(-2, 10, 5), "em 28 de fevereiro, às 10h05"},
+			{em(-1, 23, 30), "em 1 de março, às 23h30"},
+			{em(0, 0, 0), "às 0h00"},
+		} {
+			c, p := cenarioDeParada(t, pool)
+			c.parar(t, caso.parou)
+			c.recusar(t, c.cuidadora(0), envio(p, Dada, em(0, 11, 0)), 409, "fora_do_limite",
+				"Este remédio parou de ser usado "+caso.quando+", por Responsável Fictício.")
+		}
 	})
 	t.Run("trocada antes da parada", func(t *testing.T) {
 		c, p := cenarioDeParada(t, pool)

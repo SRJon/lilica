@@ -1,5 +1,5 @@
 <!-- gerado de docs/specs/2026-12-30-parar-de-usar.html
-     sha256 da fonte: 477887c924605c50
+     sha256 da fonte: e636a0ba8edf5f21
      em: 2026-12-30T10:48
      NAO ESCREVA NESTE ARQUIVO. Altere o HTML e regenere. -->
 
@@ -617,11 +617,11 @@ Liste os caminhos de Files. Não marque checkbox e não commite.
 > nota: a dose dada dentro de parada já desfeita segue a tabela do RF-42. A da prescrição trocada antes da parada também.
 > A dose do próprio dia da troca, enviada na hora, continua com 422, como antes. A ficha não a oferece. Reversível.
 
-> nota: na dose só se necessário, a pergunta da parada e a do limite usam a mesma confirmação. Quem confirma a parada não
-> lê a frase "Última dose em". O revisor pede decisão do humano, e isso sobe no relatório final.
+> nota: na dose só se necessário, a pergunta da parada e a do limite usam a mesma confirmação. O humano
+> decidiu em 2026-12-30: a pergunta traz as duas frases, e uma confirmação vale para as duas.
 
-> nota: a frase do RF-43 traz a hora da parada, sem o dia. Numa parada de dias atrás, ela confunde. Também sobe no
-> relatório final.
+> nota: a frase do RF-43 traz a hora da parada, sem o dia. O humano decidiu em 2026-12-30: ela diz o
+> dia quando a parada não foi hoje. As duas decisões entraram na spec HTML, na branch `feat/ux-parar-pergunta`.
 
 > nota: sem teste, a corrida real entre registrar e parar. A ordem da trava foi verificada por leitura. A Task 18 cria a
 > rota que permite esse teste.
@@ -936,7 +936,7 @@ Mostrar quem parou, quando e por quê, e trazer o remédio de volta (RF-41, RF-4
 - Produces: seletores da ficha: `remedio-parado-resumo`, `remedio-parado-dose` e `remedio-parado-acao`.
 - Produces: seletores das outras: `remedio-voltar-nome`, `remedio-voltar-antes`, `remedios-parados` e `hoje-parado`. A ação de cada uma é a atual da tela.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 - `RF-64: mostra a parada`: autor, hora, motivo e a dose que volta.
 - `RF-44: desfaz no prazo`: o toque envia uma vez, e a ficha volta em uso.
@@ -949,7 +949,7 @@ Mostrar quem parou, quando e por quê, e trazer o remédio de volta (RF-41, RF-4
 - `servidor antigo`: sem `parada` e sem `sem_registro`, a ficha fica igual à de hoje.
 - `ids de tela`: o teste atual aceita também os ids da tabela da spec nova. Ele ainda não exige `remedio-parar`.
 
-- [ ] **Step 2: Executar e confirmar a falha**
+- [x] **Step 2: Executar e confirmar a falha**
 
 ```bash
 npm --prefix app test -- app/src/telas/FichaParada.test.tsx
@@ -957,7 +957,7 @@ npm --prefix app test -- app/src/telas/FichaParada.test.tsx
 
 Esperado: código diferente de 0. Motivo: a ficha ignora `parada`.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 - Inclua em `PRIMEIRA_DOBRA` do `simulado.test.ts` os seletores das cinco entradas novas.
 - `remedio-parado` abre o metoprolol, e `remedio-parado-prazo` abre o cálcio, no cenário `parado`.
@@ -966,7 +966,7 @@ Esperado: código diferente de 0. Motivo: a ficha ignora `parada`.
 - As tarefas de estoque e a correção de nome continuam na ficha parada. As de dose saem.
 - O nome longo quebra a linha, sem corte.
 
-- [ ] **Step 4: Executar e confirmar que passa**
+- [x] **Step 4: Executar e confirmar que passa**
 
 ```bash
 npm --prefix app test -- app/src/telas/FichaDoRemedio.test.tsx app/src/telas/FichaParada.test.tsx app/simulado/simulado.test.ts && npm --prefix app run tipos && npm --prefix app run telas:atualizar && .sancho/venv/bin/python ../../../.claude/skills/sem-plastico/scripts/verificar_tela.py --telas remedio-parado,remedio-parado-prazo --config sancho-telas.json --saida .sancho/2026-12-30-parar-de-usar/ficha
@@ -974,7 +974,7 @@ npm --prefix app test -- app/src/telas/FichaDoRemedio.test.tsx app/src/telas/Fic
 
 Esperado: código 0, com os casos do Step 1 verdes.
 
-- [ ] **Step 5: Entregar**
+- [x] **Step 5: Entregar**
 
 Liste os caminhos de Files. Não marque checkbox e não commite.
 
@@ -992,6 +992,9 @@ Liste os caminhos de Files. Não marque checkbox e não commite.
 > nota: em remédio em uso, `sem_registro` aparece inteiro sob "Falta registrar". A dose de antes da parada também entra
 > ali, sem o título "Ficou sem registro antes da parada". Ela aparece e dá para registrar. O maestro deixou os dois grupos
 > fora desta entrega. Reversível.
+
+> nota: Tasks 12 a 17 entregues pela sessão das telas, com `fd2c31f` e o conteúdo de `5a8c6db`. O portão de tela deu
+> APROVADO nas seis, e o revisor aprovou na segunda rodada. O resultado veio por mensagem dela. Esta sessão não o repetiu.
 
 ---
 
@@ -1023,7 +1026,7 @@ Cadastrar a dose nova e encerrar a parada no mesmo envio (RF-47, RF-49, RF-61, R
 - Produces: `FormPrescricao({ ficha, atual, volta })`, com `volta?: Parada`.
 - Produces: rota `/remedios/{remedio}/voltar`.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 - `RF-47: envia a parada com a dose`: um `POST` com `parada` e a dose, sem outro pedido.
 - `dose de antes só para leitura`: aparece no alto, e nenhum campo nasce preenchido com ela.
@@ -1034,7 +1037,7 @@ Cadastrar a dose nova e encerrar a parada no mesmo envio (RF-47, RF-49, RF-61, R
 - `RF-64: botão`: o texto é `Voltar a usar`.
 - `parada já encerrada`: sem `parada` na ficha, a rota leva à ficha.
 
-- [ ] **Step 2: Executar e confirmar a falha**
+- [x] **Step 2: Executar e confirmar a falha**
 
 ```bash
 npm --prefix app test -- app/src/telas/VoltarAUsar.test.tsx
@@ -1042,13 +1045,13 @@ npm --prefix app test -- app/src/telas/VoltarAUsar.test.tsx
 
 Esperado: código diferente de 0. Motivo: a rota de voltar não existe.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 - Sem `volta`, o formulário fica igual ao de hoje.
 - O app não sugere dose. A dose de antes não preenche nem marca opção.
 - Depois da volta, invalide remédios, doses e reposições.
 
-- [ ] **Step 4: Executar e confirmar que passa**
+- [x] **Step 4: Executar e confirmar que passa**
 
 ```bash
 npm --prefix app test -- app/src/telas/FormPrescricao.test.tsx app/src/telas/VoltarAUsar.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar && .sancho/venv/bin/python ../../../.claude/skills/sem-plastico/scripts/verificar_tela.py --telas remedio-voltar --config sancho-telas.json --saida .sancho/2026-12-30-parar-de-usar/voltar
@@ -1056,7 +1059,7 @@ npm --prefix app test -- app/src/telas/FormPrescricao.test.tsx app/src/telas/Vol
 
 Esperado: código 0, com os casos do Step 1 verdes.
 
-- [ ] **Step 5: Entregar**
+- [x] **Step 5: Entregar**
 
 Liste os caminhos de Files. Não marque checkbox e não commite.
 
@@ -1085,7 +1088,7 @@ Mostrar os parados no fim da lista (RF-55).
 - Consumes: Task 1, com `ListaDeRemedios.parados`. Task 12, com a entrada `remedios-parados`.
 - Produces: grupo com `testID` igual a `remedios-parados`.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 - `RF-55: parados recolhidos`: o grupo fica no fim, fechado, com `Parados` e a quantidade.
 - `abrir o grupo`: mostra nome, autor e dia. O toque abre a ficha.
@@ -1094,7 +1097,7 @@ Mostrar os parados no fim da lista (RF-55).
 - `chegou remédio`: a busca de entrada continua só com os em uso.
 - `servidor antigo`: sem `parados`, o grupo não aparece.
 
-- [ ] **Step 2: Executar e confirmar a falha**
+- [x] **Step 2: Executar e confirmar a falha**
 
 ```bash
 npm --prefix app test -- app/src/telas/Remedios.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar && .sancho/venv/bin/python ../../../.claude/skills/sem-plastico/scripts/verificar_tela.py --telas remedios-parados --config sancho-telas.json --saida .sancho/2026-12-30-parar-de-usar/remedios
@@ -1102,12 +1105,12 @@ npm --prefix app test -- app/src/telas/Remedios.test.tsx && npm --prefix app run
 
 Esperado: código diferente de 0. Motivo: o grupo não existe.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 - Reaproveite `LinhaDoRemedio` e o componente que recolhe da ficha.
 - O prazo de estoque não aparece no parado.
 
-- [ ] **Step 4: Executar e confirmar que passa**
+- [x] **Step 4: Executar e confirmar que passa**
 
 ```bash
 npm --prefix app test -- app/src/telas/Remedios.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar && .sancho/venv/bin/python ../../../.claude/skills/sem-plastico/scripts/verificar_tela.py --telas remedios-parados --config sancho-telas.json --saida .sancho/2026-12-30-parar-de-usar/remedios
@@ -1115,7 +1118,7 @@ npm --prefix app test -- app/src/telas/Remedios.test.tsx && npm --prefix app run
 
 Esperado: código 0, com os casos do Step 1 verdes.
 
-- [ ] **Step 5: Entregar**
+- [x] **Step 5: Entregar**
 
 Liste os caminhos de Files. Não marque checkbox e não commite.
 
@@ -1145,7 +1148,7 @@ Avisar por 24 horas que um remédio parou (RF-39 e RF-64).
 - Consumes: Task 1, com `ListaDeRemedios.parados`. Task 12, com a entrada `hoje-parado`.
 - Produces: linha com `testID` igual a `hoje-parado`.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 - `um parado`: nome do remédio, autor e hora, com link para a ficha.
 - `vários parados`: uma linha por remédio, do mais novo para o mais antigo.
@@ -1153,7 +1156,7 @@ Avisar por 24 horas que um remédio parou (RF-39 e RF-64).
 - `lista com erro`: a falha ao buscar remédios não esconde as doses.
 - `servidor antigo`: sem `parados`, nada aparece.
 
-- [ ] **Step 2: Executar e confirmar a falha**
+- [x] **Step 2: Executar e confirmar a falha**
 
 ```bash
 npm --prefix app test -- app/src/telas/Hoje.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar && .sancho/venv/bin/python ../../../.claude/skills/sem-plastico/scripts/verificar_tela.py --telas hoje-parado --config sancho-telas.json --saida .sancho/2026-12-30-parar-de-usar/hoje
@@ -1161,12 +1164,12 @@ npm --prefix app test -- app/src/telas/Hoje.test.tsx && npm --prefix app run tip
 
 Esperado: código diferente de 0. Motivo: a linha não existe.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 - Use `usarRemedios` e o relógio de `usarAgora`.
 - A linha informa e não pede ação. Ela não usa a cor de atraso.
 
-- [ ] **Step 4: Executar e confirmar que passa**
+- [x] **Step 4: Executar e confirmar que passa**
 
 ```bash
 npm --prefix app test -- app/src/telas/Hoje.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar && .sancho/venv/bin/python ../../../.claude/skills/sem-plastico/scripts/verificar_tela.py --telas hoje-parado --config sancho-telas.json --saida .sancho/2026-12-30-parar-de-usar/hoje
@@ -1174,7 +1177,7 @@ npm --prefix app test -- app/src/telas/Hoje.test.tsx && npm --prefix app run tip
 
 Esperado: código 0, com os casos do Step 1 verdes.
 
-- [ ] **Step 5: Entregar**
+- [x] **Step 5: Entregar**
 
 Liste os caminhos de Files. Não marque checkbox e não commite.
 
@@ -1203,14 +1206,14 @@ Explicar por que a dose pede atenção (RF-45 e RF-66).
 - Consumes: Task 1, com `DoseDoDia.conferir_por`.
 - Produces: a assinatura de `FolhaDeDose` fica igual.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 - `RF-45: estava parado`: a pergunta diz `O remédio estava parado neste horário. Confira antes de dar.`
 - `RF-45: depois do 409`: o `conferir_antes` do servidor mostra a mesma frase nessa dose.
 - `RF-66: dose adiantada`: com `mudanca` ou sem `conferir_por`, a frase atual continua.
 - `parou de ser usado`: o `409 fora_do_limite` mostra o detalhe do servidor e reenvia com a confirmação.
 
-- [ ] **Step 2: Executar e confirmar a falha**
+- [x] **Step 2: Executar e confirmar a falha**
 
 ```bash
 npm --prefix app test -- app/src/telas/FolhaDeDose.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar
@@ -1218,11 +1221,11 @@ npm --prefix app test -- app/src/telas/FolhaDeDose.test.tsx && npm --prefix app 
 
 Esperado: código diferente de 0. Motivo: a folha mostra a frase da troca de dose.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 - A frase mora num lugar só, para a abertura e para a resposta do servidor.
 
-- [ ] **Step 4: Executar e confirmar que passa**
+- [x] **Step 4: Executar e confirmar que passa**
 
 ```bash
 npm --prefix app test -- app/src/telas/FolhaDeDose.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar
@@ -1230,7 +1233,7 @@ npm --prefix app test -- app/src/telas/FolhaDeDose.test.tsx && npm --prefix app 
 
 Esperado: código 0, com os casos do Step 1 verdes.
 
-- [ ] **Step 5: Entregar**
+- [x] **Step 5: Entregar**
 
 Liste os caminhos de Files. Não marque checkbox e não commite.
 
@@ -1259,7 +1262,7 @@ Oferecer a volta antes de um cadastro repetido (RF-47 e RF-55).
 - Consumes: Task 1, com `ListaDeRemedios.parados`. Task 13, com a rota de voltar.
 - Produces: nenhuma interface nova.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 - `nome de parado`: ao salvar, mostra `Este remédio está parado.`, sem enviar.
 - `voltar a usar`: leva a `/remedios/{remedio}/voltar` do parado.
@@ -1268,7 +1271,7 @@ Oferecer a volta antes de um cadastro repetido (RF-47 e RF-55).
 - `correção de nome`: a edição de um remédio existente não pergunta.
 - `lista sem resposta`: o cadastro segue sem a pergunta.
 
-- [ ] **Step 2: Executar e confirmar a falha**
+- [x] **Step 2: Executar e confirmar a falha**
 
 ```bash
 npm --prefix app test -- app/src/telas/FormRemedio.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar
@@ -1276,12 +1279,12 @@ npm --prefix app test -- app/src/telas/FormRemedio.test.tsx && npm --prefix app 
 
 Esperado: código diferente de 0. Motivo: o cadastro envia sem perguntar.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 - Dois parados com o mesmo nome levam ao que parou por último.
 - Os dois botões ficam na mesma folha, com `Voltar a usar` por último.
 
-- [ ] **Step 4: Executar e confirmar que passa**
+- [x] **Step 4: Executar e confirmar que passa**
 
 ```bash
 npm --prefix app test -- app/src/telas/FormRemedio.test.tsx && npm --prefix app run tipos && npm --prefix app run telas:atualizar
@@ -1289,7 +1292,7 @@ npm --prefix app test -- app/src/telas/FormRemedio.test.tsx && npm --prefix app 
 
 Esperado: código 0, com os casos do Step 1 verdes.
 
-- [ ] **Step 5: Entregar**
+- [x] **Step 5: Entregar**
 
 Liste os caminhos de Files. Não marque checkbox e não commite.
 
@@ -1326,7 +1329,7 @@ Expor a parada, num commit só dela (RF-39, RF-51, RF-52, RF-53 e RF-63).
 - Produces: `parada.Parar(ctx context.Context, tx pgx.Tx, m acesso.Membro, p parada.Pedido, relogio func() time.Time) (nova bool, err error)`, com `ID`, `Remedio` e `Motivo`.
 - Produces: `POST P/remedios/{remedio}/paradas`, para os dois papéis, com 201 na nova, 200 na repetida e a ficha.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 - `TestParar`: RF-39. As doses saem da lista, a reposição fica dispensada, e o saldo e o frasco continuam iguais.
 - `TestPararEncerraFutura`: a prescrição que começa amanhã também se encerra. A já trocada fica como está.
@@ -1339,7 +1342,7 @@ Expor a parada, num commit só dela (RF-39, RF-51, RF-52, RF-53 e RF-63).
 - `TestPararComPrescricaoConcorrente`: RF-63. Nenhuma prescrição ativa no remédio parado, nas duas ordens.
 - `TestPararOutraFamilia`: 404.
 
-- [ ] **Step 2: Executar e confirmar a falha**
+- [x] **Step 2: Executar e confirmar a falha**
 
 ```bash
 bash scripts/testar-backend.sh ./internal/parada ./internal/remedio
@@ -1347,14 +1350,14 @@ bash scripts/testar-backend.sh ./internal/parada ./internal/remedio
 
 Esperado: código diferente de 0. Motivo: a rota de parar não existe.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 - A ordem é: trava, envio repetido, parada já aberta, relógio e gravação.
 - Grave parada, prescrições encerradas, histórico, reposição e push na mesma transação.
 - Exclua a marca `x-etapa` da rota de parar no contrato. Com a marca esquecida, o `comparar.sh` acusa a rota. Leia só o intervalo da rota no `openapi.yaml`.
 - O pai commita esta task sozinha. A etapa 1 sai sem esse commit.
 
-- [ ] **Step 4: Executar e confirmar que passa**
+- [x] **Step 4: Executar e confirmar que passa**
 
 ```bash
 bash scripts/testar-backend.sh ./internal/parada ./internal/remedio ./internal/montagem && bash scripts/testar-backend.sh ./internal/aceite -- -run 'TestRF(39|51|52|53|63)' && bash backend/contrato/comparar.sh
@@ -1362,9 +1365,19 @@ bash scripts/testar-backend.sh ./internal/parada ./internal/remedio ./internal/m
 
 Esperado: código 0, com os casos do Step 1 verdes.
 
-- [ ] **Step 5: Entregar**
+- [x] **Step 5: Entregar**
 
 Liste os caminhos de Files. Não marque checkbox e não commite.
+
+> nota: Task 18 em `8dd77d5`. O histórico é gravado antes da parada, porque a regra do motivo mora nele. Na ordem
+> inversa, motivo vazio viraria erro interno. Pedido repetido ou remédio já parado volta 200, mesmo com outro motivo, e
+> nada se grava. O texto da rota no contrato diz isso. Reversível.
+
+> nota: fora de `Files`, a Task 18 alterou `backend/internal/prescricao/parada_test.go` e `app/src/api/tipos.ts`. O teste
+> de RF-63 passou a chamar `parada.Parar`, no lugar de uma cópia. O `tipos.ts` foi gerado de novo.
+
+> nota: prova da Task 18. A `Verificação` saiu 0, e o revisor aprovou. RF-51 e RF-63 têm teste e mutação vermelha nas
+> duas ordens de chegada. O interbloqueio entre as rotas só teve verificação por leitura.
 
 ---
 
@@ -1397,7 +1410,7 @@ Parar com motivo, numa tela própria (RF-39 e RF-56).
 - Produces: `PararRemedio({ id }: { id: string })` e a rota `/remedios/{remedio}/parar`.
 - Produces: entrada `remedio-parar`, com `remedio-parar-nome`, `remedio-parar-doses` e `remedio-parar-acao`.
 
-- [ ] **Step 1: Escrever o teste que falha**
+- [x] **Step 1: Escrever o teste que falha**
 
 - `RF-56: nome no botão`: `Parar` com o nome do remédio, também com nome longo.
 - `RF-56: sem motivo`: não envia e mostra o erro no campo.
@@ -1411,7 +1424,7 @@ Parar com motivo, numa tela própria (RF-39 e RF-56).
 - `linha na ficha`: `Parar de usar` fica depois de `Dados do remédio`, e some na ficha parada.
 - `ids de tela`: os ids do JSON passam a ser iguais aos das duas tabelas de contrato.
 
-- [ ] **Step 2: Executar e confirmar a falha**
+- [x] **Step 2: Executar e confirmar a falha**
 
 ```bash
 npm --prefix app test -- app/src/telas/PararRemedio.test.tsx
@@ -1419,14 +1432,14 @@ npm --prefix app test -- app/src/telas/PararRemedio.test.tsx
 
 Esperado: código diferente de 0. Motivo: a tela de parar não existe.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 - Os motivos usam o componente `Radio` do projeto, com os quatro textos da spec.
 - A dose vencida vem de `usarDoses`, de hoje e de ontem. A compra em curso vem de `usarReposicoes`.
 - O botão principal fica por último.
 - Depois de parar, invalide remédios, doses e reposições.
 
-- [ ] **Step 4: Executar e confirmar que passa**
+- [x] **Step 4: Executar e confirmar que passa**
 
 ```bash
 npm --prefix app test -- app/src/telas/PararRemedio.test.tsx app/src/telas/FichaDoRemedio.test.tsx app/simulado/simulado.test.ts && npm --prefix app run tipos && npm --prefix app run telas:atualizar && .sancho/venv/bin/python ../../../.claude/skills/sem-plastico/scripts/verificar_tela.py --telas remedio-parar --config sancho-telas.json --saida .sancho/2026-12-30-parar-de-usar/parar
@@ -1434,9 +1447,16 @@ npm --prefix app test -- app/src/telas/PararRemedio.test.tsx app/src/telas/Ficha
 
 Esperado: código 0, com os casos do Step 1 verdes.
 
-- [ ] **Step 5: Entregar**
+- [x] **Step 5: Entregar**
 
 Liste os caminhos de Files. Não marque checkbox e não commite.
+
+> nota: Task 19 em `7903f35`, com o texto da compra em `b4f6092`. A tela recebe a ficha já lida, e não o `id`. A rota
+> cuida da leitura. Reversível.
+
+> nota: prova da Task 19. O portão de tela aprovou `remedio-parar` em sete tamanhos, com uma configuração fora do
+> repositório. O e2e para o remédio no navegador, contra o servidor real. Falta prova em aparelho Android e com a letra
+> grande do sistema.
 
 ---
 

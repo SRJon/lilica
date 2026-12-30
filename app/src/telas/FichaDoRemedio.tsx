@@ -214,6 +214,7 @@ function Tarefa({ rotulo, icone, aoTocar, testID }: { rotulo: string; icone: Nom
 function Blocos({ ficha, contexto, agora }: { ficha: DadosDaFicha; contexto: Contexto; agora: string }) {
   const { id: paciente } = usarPaciente();
   const alteracoes = usarAlteracoes(paciente, ficha.id);
+  const roteador = useRouter();
   const { width } = useWindowDimensions();
   const coluna = width >= tokens.medida.quebraComputador ? estilo.coluna : null;
   const parada = paradaDe(ficha);
@@ -234,6 +235,9 @@ function Blocos({ ficha, contexto, agora }: { ficha: DadosDaFicha; contexto: Con
         )}
         <FrascoAberto ficha={ficha} contexto={contexto} />
         <DadosDoRemedio ficha={ficha} contexto={contexto} />
+        {parada ? null : (
+          <Tarefa rotulo="Parar de usar" icone="anulado" aoTocar={() => roteador.push(`${rotaDaFicha(ficha.id)}/parar` as Href)} testID="remedio-ficha-parar" />
+        )}
       </View>
       <View style={[estilo.blocos, coluna]}>
         <Guardado titulo="Entradas e saídas" apoio="O que entrou, o que saiu e quem registrou" testID="remedio-ficha-movimentos">

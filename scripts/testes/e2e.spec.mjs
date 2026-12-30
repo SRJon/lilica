@@ -406,6 +406,77 @@ test('reposicao: RF-09, remédio baixo abre uma reposição, alguém assume, e a
   await expect(marina.getByTestId('reposicao-vazia')).toBeVisible();
 });
 
+test('parar de usar: RF-39, RF-42, RF-44 e RF-47, a dose sem rede entra, e o remédio volta', async () => {
+  const { marina } = paginas;
+  const celia = paginas[CUIDADORAS[0]];
+  const nome = 'Dipirona 500 mg';
+  const [antes, depois] = [horario(60), horario(120)];
+  const remedio = await cadastrarRemedio(marina, nome, 20, 5);
+  await comprar(marina, remedio, 1);
+  await prescrever(marina, remedio, [antes, depois]);
+  const naLista = (pagina) => pagina.getByRole('button', { name: new RegExp(`^Registrar dose: .*${nome}`) });
+  const parar = async (motivo) => {
+    await marina.goto(`/remedios/${remedio.id}`);
+    await marina.getByTestId('remedio-ficha-parar').click();
+    // Sem motivo não para (RF-56).
+    await marina.getByTestId('remedio-parar-acao').click();
+    expect((await remedioChamado(nome))?.id).toBe(remedio.id);
+    await marina.getByRole('radio', { name: motivo }).click();
+    const gravou = marina.waitForResponse((resposta) => resposta.request().method() === 'POST' && resposta.url().endsWith('/paradas'));
+    await marina.getByRole('button', { name: `Parar ${nome}` }).click();
+    expect((await gravou).status()).toBe(201);
+    await expect(marina.getByTestId('remedio-parado')).toContainText('Marina Valdoreste');
+    await expect(marina.getByTestId('remedio-parado')).toContainText(motivo);
+  };
+
+  // A cuidadora dá a dose sem rede, e o remédio para antes de o registro chegar.
+  await celia.goto('/');
+  await expect(naLista(celia)).toHaveCount(2);
+  await celia.context().setOffline(true);
+  await naLista(celia).first().click();
+  await celia.getByTestId('dose-acao').click();
+  await expect(celia.getByTestId('hoje-nao-enviado')).toContainText('1 registro');
+  await parar('O médico mandou parar');
+
+  // Sai da lista em uso e de Hoje, e a equipe vê o que parou.
+  expect(await remedioChamado(nome)).toBeUndefined();
+  await marina.goto('/');
+  await expect(marina.getByTestId('hoje-parado')).toContainText(nome);
+  await expect(naLista(marina)).toHaveCount(0);
+
+  // O registro atrasado entra uma vez e baixa uma vez.
+  const registradas = async () => (await dosesDadas()).filter((dose) => JSON.stringify(dose).includes(nome)).length;
+  await celia.context().setOffline(false);
+  await expect(celia.getByTestId('hoje-nao-enviado')).toBeHidden({ timeout: 45_000 });
+  await expect.poll(registradas).toBe(1);
+
+  await marina.goto('/remedios');
+  await marina.getByTestId('remedios-parados').getByRole('button', { name: /^Parados/ }).click();
+  await marina.getByTestId('remedios-item').filter({ hasText: nome }).click();
+  await marina.getByTestId('remedio-parado-desfazer').click();
+  await expect(marina.getByTestId('remedio-parado')).toBeHidden();
+  expect((await remedioChamado(nome)).saldo).toBe('19');
+  await marina.goto('/');
+  // A dose dada segue dada, e só a outra continua por registrar.
+  await expect(marina.getByTestId('hoje-parado')).toBeHidden();
+  await expect(naLista(marina).last()).toBeVisible();
+
+  // De novo parado, volta com a dose nova.
+  await parar('O tratamento acabou');
+  await marina.getByTestId('remedio-parado-voltar').click();
+  await marina.getByRole('combobox', { name: 'Tipo de dose' }).click();
+  await marina.getByRole('option', { name: /^Fixa/ }).click();
+  await marina.getByTestId('remedio-prescricao-quantidade').fill('2');
+  await marina.getByRole('button', { name: 'Todos os dias' }).click();
+  await marina.getByRole('radio', { name: 'Uso contínuo' }).click();
+  await adicionarHorario(marina, depois);
+  await salvarPrescricao(marina, '/prescricoes');
+  expect((await remedioChamado(nome)).saldo).toBe('19');
+  const ficha = await api(marina, 'GET', dele(`/remedios/${remedio.id}`));
+  expect(ficha.parada).toBeNull();
+  expect(ficha.prescricoes.filter(({ encerrada_em }) => encerrada_em === null)).toHaveLength(1);
+});
+
 test('largura: RF-18, nenhuma tela rola na horizontal em 360 px', async () => {
   const { marina } = paginas;
   await marina.setViewportSize({ width: 360, height: 740 });
@@ -415,7 +486,7 @@ test('largura: RF-18, nenhuma tela rola na horizontal em 360 px', async () => {
     if (await rolaNaHorizontal(pagina)) estouros.push(rota);
   };
   const { id } = await remedioChamado('Losartana 50 mg');
-  const doRemedio = ['', '/cadastro', '/prescricao?modo=nova', '/estoque?modo=entrada', '/estoque?modo=contagem'];
+  const doRemedio = ['', '/cadastro', '/prescricao?modo=nova', '/estoque?modo=entrada', '/estoque?modo=contagem', '/parar'];
   const ROTAS = ['/', '/linha-do-tempo', '/registrar', '/remedios', '/remedios/novo', '/reposicoes', '/mais', '/equipe', '/equipe/paciente', '/termo']
     .concat(doRemedio.map((final) => `/remedios/${id}${final}`));
   for (const rota of ROTAS) await conferir(marina, rota);
@@ -447,7 +518,9 @@ test('exportar e apagar: RF-14, o arquivo baixa, e depois a pessoa some', async 
   await marina.getByTestId('paciente-dados-exportar').click();
   const { tabelas } = JSON.parse(await readFile(await (await baixou).path(), 'utf8'));
   expect(tabelas.registros.length).toBeGreaterThanOrEqual(7);
-  expect(tabelas.remedios.map(({ nome }) => nome).sort()).toEqual(['Enalapril 10 mg', 'Losartana 50 mg', 'Metformina 850 mg']);
+  expect(tabelas.remedios.map(({ nome }) => nome).sort()).toEqual(['Dipirona 500 mg', 'Enalapril 10 mg', 'Losartana 50 mg', 'Metformina 850 mg']);
+  // As duas paradas da Dipirona saem no arquivo, uma desfeita e uma encerrada por dose nova (RF-54).
+  expect(tabelas.paradas.map(({ motivo, desfeita }) => [motivo, desfeita]).sort()).toEqual([['O médico mandou parar', true], ['O tratamento acabou', false]]);
   expect(JSON.stringify(tabelas)).not.toMatch(/senha|argon2|token/i);
 
   await marina.getByTestId('paciente-dados-apagar').click();

@@ -1,5 +1,5 @@
 <!-- gerado de docs/specs/2026-12-30-parar-de-usar.html
-     sha256 da fonte: 477887c924605c50
+     sha256 da fonte: e636a0ba8edf5f21
      em: 2026-12-30T10:48
      NAO ESCREVA NESTE ARQUIVO. Altere o HTML e regenere. -->
 
@@ -156,6 +156,10 @@ A dose da fila que chega depois da volta com dose nova segue a regra atual. As p
 ### RF-43 — Dose na hora, depois da parada
 
 Dose dada na hora, com hora posterior à parada, recebe `409 fora_do_limite`. O detalhe segue a forma `Este remédio parou de ser usado às 10h05, por Ana.` Confirmada, grava, marca e avisa.
+
+Se a parada não foi hoje, no fuso da família, o detalhe diz o dia. A forma é `Este remédio parou de ser usado em 28 de dezembro, às 10h05, por Ana.`
+
+A dose só se necessário também pode ferir o intervalo ou o máximo do dia. Nesse caso, o detalhe traz as duas frases, com a da parada primeiro. Uma confirmação `fora_do_limite` vale para as duas.
 
 ### RF-44 — Desfazer
 

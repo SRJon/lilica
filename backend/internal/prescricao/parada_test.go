@@ -19,11 +19,12 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/SRJon/lilica/backend/internal/banco"
-	"github.com/SRJon/lilica/backend/internal/estoque"
 	"github.com/SRJon/lilica/backend/internal/parada"
 	"github.com/SRJon/lilica/backend/internal/repository"
 	"github.com/SRJon/lilica/backend/internal/testebanco"
 )
+
+const motivoDaParada = "motivo fictício"
 
 // cenarioParado é um remédio com uma prescrição, parado há uma hora pelo responsável.
 type cenarioParado struct {
@@ -211,27 +212,19 @@ func (c cenarioParado) exigirVoltaComDose(t *testing.T, autor, nova uuid.UUID) {
 		AND valor_antigo IS NULL AND autor_id = $2`, nova, autor); n != 1 {
 		t.Errorf("cadastros da dose no histórico = %d, esperado 1", n)
 	}
-	// O cadastro da antiga, a volta e o cadastro da nova.
-	if n := c.quantas(t, `SELECT count(*) FROM alteracoes WHERE remedio_id = $1`, c.remedio); n != 3 {
+	// O cadastro da antiga, a volta e o cadastro da nova. A linha da parada só existe quando
+	// o teste para com parada.Parar, e não com testebanco.Parada.
+	if n := c.quantas(t, `SELECT count(*) FROM alteracoes WHERE remedio_id = $1 AND motivo <> $2`, c.remedio, motivoDaParada); n != 3 {
 		t.Errorf("linhas no histórico = %d, esperado 3", n)
 	}
 }
 
-// gravarParada faz a parte da rota de parar que toca a parada e as prescrições.
-func (c cenario) gravarParada(ctx context.Context, tx pgx.Tx, id uuid.UUID, quando time.Time) error {
-	q := repository.New(tx)
-	n, err := q.ParadaInserir(ctx, repository.ParadaInserirParams{
-		ID: id, PacienteID: c.Paciente, RemedioID: c.remedio, AutorID: c.Responsavel, Motivo: "motivo fictício", ParadoEm: quando,
-	})
-	if err != nil {
-		return err
-	}
-	if n != 1 {
+// parar chama a parada real, na transação dada, com a hora do relógio.
+func (c cenario) parar(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	nova, err := parada.Parar(ctx, tx, c.responsavel(), parada.Pedido{ID: id, Remedio: c.remedio, Motivo: motivoDaParada}, time.Now)
+	if err == nil && !nova {
 		return errors.New("a parada não foi gravada")
 	}
-	_, err = q.ParadaEncerrarPrescricoes(ctx, repository.ParadaEncerrarPrescricoesParams{
-		Agora: quando, ParadaID: id, PacienteID: c.Paciente, RemedioID: c.remedio, Hoje: diaCivil(quando, saoPaulo),
-	})
 	return err
 }
 
@@ -395,7 +388,7 @@ func TestVoltarRelogioDepoisDaTrava(t *testing.T) {
 	c.antiga = c.criar(t, time.Now().Add(-48*time.Hour), fixa("1", "08:00"))
 	nova := uuid.New()
 	acao, w := c.envio(t, api(t, c.pool), c.Cuidadoras[0], rotaDaNova(c.remedio), corpoDaDoseNova(t, nova, c.parada, nil))
-	c.disputar(t, func(tx pgx.Tx) error { return c.gravarParada(t.Context(), tx, c.parada, time.Now()) }, acao)
+	c.disputar(t, func(tx pgx.Tx) error { return c.parar(t.Context(), tx, c.parada) }, acao)
 	exigirGravada(t, w, 201, nova)
 	c.exigirVoltaComDose(t, c.Cuidadoras[0], nova)
 }
@@ -650,12 +643,11 @@ func TestAlterarEncerradaPelaParada(t *testing.T) {
 			c.parada = uuid.New()
 			pedido, w := c.envio(t, h, c.Responsavel, rotaDaPrescricao(c.antiga, acao), corpoDe())
 			c.disputar(t, func(tx pgx.Tx) error {
-				quando := time.Now()
-				if err := c.gravarParada(t.Context(), tx, c.parada, quando); err != nil {
+				if err := c.parar(t.Context(), tx, c.parada); err != nil {
 					return err
 				}
 				_, err := repository.New(tx).ParadaVoltar(t.Context(), repository.ParadaVoltarParams{
-					PacienteID: c.Paciente, RemedioID: c.remedio, ID: c.parada, AutorID: c.Responsavel, Agora: quando.Add(time.Millisecond),
+					PacienteID: c.Paciente, RemedioID: c.remedio, ID: c.parada, AutorID: c.Responsavel, Agora: time.Now().Add(time.Millisecond),
 				})
 				return err
 			}, pedido)
@@ -711,12 +703,7 @@ func TestPrescreverEParar(t *testing.T) {
 			prescrever, w := c.envio(t, h, c.Cuidadoras[0], rota, corpo)
 			var erro error
 			acoes := []func(){prescrever, func() {
-				erro = banco.EmTransacao(t.Context(), pool, func(tx pgx.Tx) error {
-					if _, err := estoque.Travar(t.Context(), tx, c.Paciente, c.remedio); err != nil {
-						return err
-					}
-					return c.gravarParada(t.Context(), tx, id, time.Now())
-				})
+				erro = banco.EmTransacao(t.Context(), pool, func(tx pgx.Tx) error { return c.parar(t.Context(), tx, id) })
 			}}
 			if caso.paradaAntes {
 				slices.Reverse(acoes)
